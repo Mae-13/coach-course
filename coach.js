@@ -287,9 +287,20 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
     const ez = out.filter((x) => future(x) && x.kind === 'easy' && !x.mine);
     const fixed = out.filter((x) => future(x) && !ez.includes(x)).reduce((t, x) => t + x.km, 0);
     const want = (pr.light ? state.goals.minKm : state.goals.minKm * 1.05) - doneKm - extrasKm - fixed;
+    // Semaine allégée : footing pas plus de 7 km ; s'il manque des km, une 4e sortie courte en option.
+    const cap = pr.light ? 7 : 10;
+    let short = want;
     if (ez.length) {
-      const each = Math.min(10, Math.max(5, Math.round(want / ez.length)));
+      const each = Math.min(cap, Math.max(5, Math.round(want / ez.length)));
       ez.forEach((x) => { const strides = /lignes droites/.test(x.title); Object.assign(x, easy(each, pr.pc, strides), { day: x.day }); });
+      short = want - each * ez.length;
+    }
+    if (pr.light && short >= 2.5) {
+      const d = days7.filter((d) => free(d, null) && !busy(d) && dateOf(d) > ctx.today).sort((a, b) => (cfg.days[a] ? 0 : 1) - (cfg.days[b] ? 0 : 1) || a - b)[0];
+      if (d != null) {
+        const km = Math.min(6, Math.max(4, Math.round(short)));
+        out.push({ ...easy(km, pr.pc, false), title: 'Footing ' + km + ' km (en option)', why: 'Semaine allégée : plutôt qu’un long footing, une petite sortie en plus pour tes km. Supprime-la si tu n’en as pas envie.', day: d, opt: true });
+      }
     }
     out.forEach((x) => { x.date = dateOf(x.day); });
     out.sort((a, b) => a.day - b.day);
