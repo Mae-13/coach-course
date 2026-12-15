@@ -64,19 +64,37 @@ const tagClass = (s) => s.kind === 'quality' ? 'pill hard' : s.kind === 'long' ?
 const sentMark = (s) => st().sent[s.key] ? ' ⌚' : '';
 
 // ---------- écrans ----------
+function dayEditor(wk, day) {
+  const pr = wk.pr, cur = wk.sessions.find((x) => x.day === day);
+  const opt = (t, i, title, sub, on) => `<button class="opt" data-act="set-day" data-d="${day}" data-t="${t}" data-v="${i}" aria-pressed="${on}"><span class="radio"></span><span style="flex:1"><span class="t">${esc(title)}</span><span class="d">${esc(sub)}</span></span></button>`;
+  const same = (o) => cur && cur.title === o.title;
+  return `<div class="card" style="gap:8px"><b>Quelle séance ce jour-là ?</b>
+    <span class="label" style="margin:0">Fractionné</span>
+    ${pr.qual.map((o, i) => opt('q', i, o.title, D.fmtDur(o.secs) + ' · ' + D.fmtKm(o.km * 1000) + ' km' + (o.rec ? ' · conseillé' : ''), same(o))).join('')}
+    <span class="label" style="margin:0">Sortie longue</span>
+    ${pr.longs.map((o, i) => opt('l', i, o.title, D.fmtDur(o.secs) + (o.rec ? ' · conseillé' : ''), same(o))).join('')}
+    <span class="label" style="margin:0">Footing</span>
+    ${[5, 7, 10].map((km) => opt('e', km, 'Footing ' + km + ' km', 'Facile, tu dois pouvoir parler', cur && cur.kind === 'easy' && Math.round(cur.km) === km)).join('')}
+    ${opt('r', 0, 'Repos', 'Pas de course ce jour-là', !cur)}
+    <span class="muted small">Le reste de la semaine ne bouge pas. Pour tout recalculer (jours, volume), passe par Planifier.</span></div>`;
+}
+
 function viewSemaine() {
   const mon = D.monday(), today = D.ymd(new Date());
   const wk = week(mon), runs = D.cleanRuns();
   const kmDone = D.weekKm(mon, runs) / 1000;
+  const todayIdx = Math.round((D.parseYmd(today) - mon) / 864e5);
+  const sel = ui.sel ?? todayIdx;
+  const selDate = D.ymd(D.addDays(mon, sel));
   const dayHtml = [0, 1, 2, 3, 4, 5, 6].map((i) => { const l = D.dayL(i);
     const d = D.addDays(mon, i), k = D.ymd(d);
     const s = wk.sessions.find((x) => x.day === i);
     const done = D.runsOn(k, runs).length;
-    return `<div class="day ${k === today ? 'today' : ''}"><span>${l}</span><b>${d.getDate()}</b><span class="dot" style="background:${done ? '#F2F5EF' : s ? kindColor(s) : 'transparent'};${done ? 'outline:2px solid #7BC6A4' : ''}"></span></div>`;
+    return `<button class="day ${i === sel ? 'today' : ''}" data-act="sel-day" data-i="${i}" aria-pressed="${i === sel}" aria-label="${esc(D.dayN(i))} ${d.getDate()}"><span>${k === today ? '•' + l : l}</span><b>${d.getDate()}</b><span class="dot" style="background:${done ? '#F2F5EF' : s ? kindColor(s) : 'transparent'};${done ? 'outline:2px solid #7BC6A4' : ''}"></span></button>`;
   }).join('');
-  const todayS = wk.sessions.find((x) => x.date === today);
-  const next = wk.sessions.filter((x) => x.date > today);
-  const past = wk.sessions.filter((x) => x.date < today);
+  const selS = wk.sessions.find((x) => x.day === sel);
+  const next = wk.sessions.filter((x) => x.date >= today && x.day !== sel);
+  const past = wk.sessions.filter((x) => x.date < today && x.day !== sel);
   const extras = st().extras.filter((e) => e.date >= D.ymd(mon) && e.date < D.ymd(D.addDays(mon, 7)));
   const card = (s) => {
     const done = D.runsOn(s.date, runs)[0];
@@ -98,8 +116,9 @@ function viewSemaine() {
     <section class="pad">
       ${wk.notes.map((n) => `<div class="note warn">${esc(n)}</div>`).join('')}
       ${!st().icu ? `<div class="note info">Relie intervals.icu dans l’onglet <a href="#donnees">Données</a> : tes courses Garmin arrivent seules et tes séances partent sur la montre.</div>` : ''}
-      <div class="label">Aujourd’hui · ${esc(D.dayLabel(new Date()))}</div>
-      ${todayS ? card(todayS) : `<div class="card"><span class="muted">Pas de séance prévue aujourd’hui. Repos ou renfo.</span></div>`}
+      <div class="between"><span class="label">${selDate === today ? 'Aujourd’hui · ' : ''}${esc(D.dayLabel(D.addDays(mon, sel)))}</span><button class="pill lake" style="border:0;cursor:pointer" data-act="edit-day">${ui.editDay ? 'Fermer' : 'Modifier ce jour'}</button></div>
+      ${selS ? card(selS) : `<div class="card"><span class="muted">${D.runsOn(selDate, runs).length ? 'Course faite ce jour-là, hors plan.' : 'Repos ce jour-là. Touche « Modifier ce jour » pour y mettre une séance.'}</span></div>`}
+      ${ui.editDay ? dayEditor(wk, sel) : ''}
       ${D.runsOn(today, runs).length && !st().feedback['date:' + today] ? `<a class="btn" href="#ressenti/date:${today}">Noter mon ressenti</a>` : ''}
       <div class="between" style="margin-top:4px"><span class="label">Le reste de la semaine</span><span class="row" style="gap:14px"><a href="#planifier" style="font-weight:700;color:var(--forest);padding:8px 0;text-decoration:none">Planifier</a><a href="#ajouter" style="font-weight:700;color:#C2410C;padding:8px 0;text-decoration:none">+ Ajouter</a></span></div>
       ${next.map(row).join('')}${extras.map(exRow).join('')}
@@ -384,7 +403,7 @@ $view.addEventListener('click', async (e) => {
     const s = findSession(b.dataset.key);
     try { await navigator.clipboard.writeText(C.garminText(s)); toast('Copié : colle-le dans tes notes, puis recrée-le dans Garmin Connect'); } catch { toast('Copie impossible : ouvre « Voir le texte à recopier »'); }
   }
-  if (act === 'day') { ui.cfg.days[Number(b.dataset.i)] = !ui.cfg.days[Number(b.dataset.i)]; render(); }
+  if (act === 'day') { const i = Number(b.dataset.i); ui.cfg.days[i] = !ui.cfg.days[i]; if (ui.cfg.over) delete ui.cfg.over[i]; render(); }
   if (act === 'pick') { ui.cfg[b.dataset.f] = Number(b.dataset.v); render(); }
   if (act === 'save-plan') {
     const mon = ui.planMon, k = D.ymd(mon), cfg = { ...ui.cfg, validated: true };
@@ -407,6 +426,28 @@ $view.addEventListener('click', async (e) => {
     const s = findSession(b.dataset.key);
     b.disabled = true; b.textContent = 'Envoi…';
     try { await I.pushSessions([s], C.icuText); toast('Séance envoyée vers ta montre'); } catch (err) { toast(err.message); }
+    render();
+  }
+  if (act === 'sel-day') { ui.sel = Number(b.dataset.i); ui.editDay = false; render(); }
+  if (act === 'edit-day') { ui.editDay = !ui.editDay; render(); }
+  if (act === 'set-day') {
+    const mon = D.monday(), k = D.ymd(mon), day = Number(b.dataset.d), t = b.dataset.t, v = Number(b.dataset.v);
+    const before = week(mon).sessions;
+    const cfg = structuredClone(weekCfg(mon));
+    cfg.over = cfg.over || {};
+    cfg.over[day] = t === 'q' || t === 'l' ? { t, i: v } : t === 'e' ? { t, km: v } : { t: 'r' };
+    D.update((s) => { s.plan.weeks[k] = cfg; });
+    ui.editDay = false;
+    toast('Séance du jour modifiée');
+    if (st().icu) {
+      try {
+        const after = week(mon).sessions, today = D.ymd(new Date());
+        const gone = before.filter((x) => x.date >= today && st().sent[x.key] && !after.some((y) => y.key === x.key)).map((x) => x.key);
+        await I.deleteSessions(gone);
+        const ns = after.filter((x) => x.day === day && x.date >= today);
+        if (ns.length) { await I.pushSessions(ns, C.icuText); toast('Séance modifiée et envoyée sur ta montre'); }
+      } catch (err) { toast('Modifiée, mais envoi impossible : ' + err.message); }
+    }
     render();
   }
   if (act === 'del-extra') { const i = Number(b.dataset.i); D.update((s) => { s.extras.splice(i, 1); }); toast('Séance supprimée'); render(); }

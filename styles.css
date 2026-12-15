@@ -36,7 +36,7 @@ a.card{text-decoration:none;color:inherit}
 .btn.small{min-height:44px;font-size:15px;width:auto}
 .btn:disabled{opacity:.5}
 .week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
-.day{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0;border-radius:12px;background:rgba(255,255,255,.08);color:var(--onforest);border:0;font-size:12px}
+.day{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0;border-radius:12px;background:rgba(255,255,255,.08);color:var(--onforest);border:0;font:inherit;font-size:12px;cursor:pointer}
 .day b{font-family:Archivo,sans-serif;font-size:17px}
 .day.today{background:var(--onforest);color:var(--forest)}
 .dot{width:8px;height:8px;border-radius:99px;background:transparent}

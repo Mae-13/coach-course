@@ -159,18 +159,25 @@ export function proposals(state, mon, ctx) {
 // ctx.doneDates : dates où une course a été faite ; ctx.today : 'YYYY-MM-DD'.
 export function buildWeek(state, mon, cfg, ctx, extrasKm) {
   const pr = proposals(state, mon, ctx);
-  const avail = cfg.days.map((on, i) => on ? i : -1).filter((i) => i >= 0);
+  const over = cfg.over || {};
+  const ov = Object.values(over);
+  const hasQ = ov.some((o) => o.t === 'q'), hasL = ov.some((o) => o.t === 'l');
+  const fixedRuns = ov.filter((o) => o.t !== 'r').length;
+  // Le coach place ses séances sur les jours cochés qui n'ont pas été choisis à la main.
+  const avail = cfg.days.map((on, i) => on && !(i in over) ? i : -1).filter((i) => i >= 0);
   const out = [];
   const notes = pr.notes.slice();
-  if (!avail.length) return { sessions: out, km: extrasKm, notes: ['Aucun jour choisi cette semaine.'], pr };
-  const longDay = [0, 6].map((js) => avail.find((i) => wd(i) === js)).find((x) => x != null) ?? avail[avail.length - 1];
-  out.push({ ...pr.longs[Math.min(cfg.long ?? 0, 2)], day: longDay });
+  if (!avail.length && !fixedRuns) return { sessions: out, km: extrasKm, notes: ['Aucun jour choisi cette semaine.'], pr };
+  const overLong = Object.entries(over).find(([, o]) => o.t === 'l');
+  const longDay = overLong ? Number(overLong[0]) : [0, 6].map((js) => avail.find((i) => wd(i) === js)).find((x) => x != null) ?? avail[avail.length - 1];
+  let nRuns = Math.max(0, Math.min(state.goals.runsPerWeek - fixedRuns, avail.length));
+  if (!hasL && longDay != null && nRuns > 0) { out.push({ ...pr.longs[Math.min(cfg.long ?? 0, 2)], day: longDay }); }
   let rest = avail.filter((d) => d !== longDay);
-  const nRuns = Math.min(state.goals.runsPerWeek, avail.length);
+  const lgSteps = hasL ? (pr.longs[overLong[1].i] || pr.longs[0]).steps : (out[0] ? out[0].steps : []);
   let qd = null;
-  if (nRuns >= 2 && rest.length) {
+  if (!hasQ && nRuns - out.length >= 1 && rest.length && (out.length || hasL)) {
     // Jamais la veille de la sortie longue si possible, un jour facile autour (principe dur / facile).
-    const score = (d) => { const gap = (longDay - d + 7) % 7, after = (d - longDay + 7) % 7; return (gap >= 2 && after >= 2 ? 0 : 10) + Math.abs(wd(d) - 2); };
+    const score = (d) => { if (longDay == null) return Math.abs(wd(d) - 2); const gap = (longDay - d + 7) % 7, after = (d - longDay + 7) % 7; return (gap >= 2 && after >= 2 ? 0 : 10) + Math.abs(wd(d) - 2); };
     qd = rest.slice().sort((a, b) => score(a) - score(b))[0];
     let q = pr.qual[Math.min(cfg.quality ?? 0, 2)];
     if (ctx.pain.max >= 4 || ctx.pain.n3 >= 2) {
@@ -179,8 +186,7 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
     }
     // Règle OpenRun : si la sortie longue contient déjà un bloc à allure objectif,
     // la 2e séance dure devient un footing avec lignes droites (une seule grosse séance).
-    const lg = out[0];
-    if (q.kind === 'quality' && lg.steps.some((x) => x.kind === 'goal') && q.type !== undefined) {
+    if (q.kind === 'quality' && lgSteps.some((x) => x.kind === 'goal') && q.type !== undefined) {
       notes.push('Ta sortie longue a déjà un bloc à allure objectif : le fractionné devient un footing avec lignes droites.');
       q = easy(Math.max(5, Math.round(q.km)), pr.pc, true);
     }
@@ -188,7 +194,8 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
     rest = rest.filter((d) => d !== qd && Math.abs(d - qd) !== 1).concat(rest.filter((d) => d !== qd && Math.abs(d - qd) === 1));
   }
   const nEasy = Math.max(0, nRuns - out.length);
-  const done = out.reduce((s, x) => s + x.km, 0) + extrasKm;
+  const fixedKm = ov.reduce((t, o) => t + (o.t === 'q' ? (pr.qual[o.i] || pr.qual[0]).km : o.t === 'l' ? (pr.longs[o.i] || pr.longs[0]).km : o.t === 'e' ? o.km : 0), 0);
+  const done = out.reduce((s, x) => s + x.km, 0) + extrasKm + fixedKm;
   const target = pr.light ? state.goals.minKm : state.goals.minKm * 1.05;
   const need = Math.max(0, target - done);
   if (nEasy) {
@@ -198,11 +205,22 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
   }
   out.sort((a, b) => a.day - b.day);
   out.forEach((s) => { s.date = ymd(addDays(mon, s.day)); });
+  // Choix faits jour par jour sur l'accueil (cfg.over) : ils passent avant le placement du coach.
+  for (const [d, o] of Object.entries(cfg.over || {})) {
+    const day = Number(d), idx = out.findIndex((x) => x.day === day);
+    let ns = null;
+    if (o.t === 'q') ns = pr.qual[o.i] || pr.qual[0];
+    else if (o.t === 'l') ns = pr.longs[o.i] || pr.longs[0];
+    else if (o.t === 'e') ns = easy(o.km || 6, pr.pc, !!o.s);
+    if (idx >= 0) out.splice(idx, 1);
+    if (ns) out.push({ ...ns, day, date: ymd(addDays(mon, day)), mine: true });
+  }
+  out.sort((a, b) => a.day - b.day);
   // Séance clé ratée (OpenRun) : si le fractionné est passé sans course ce jour-là,
   // on le déplace sur un footing à venir qui n'est pas collé à la sortie longue.
   const q = out.find((s) => s.kind === 'quality');
-  if (q && ctx.today && q.date < ctx.today && !ctx.doneDates.has(q.date)) {
-    const swap = out.find((s) => s.kind === 'easy' && s.date >= ctx.today && Math.abs(s.day - longDay) > 1);
+  if (q && !q.mine && ctx.today && q.date < ctx.today && !ctx.doneDates.has(q.date)) {
+    const swap = out.find((s) => s.kind === 'easy' && !s.mine && s.date >= ctx.today && (longDay == null || Math.abs(s.day - longDay) > 1));
     if (swap) {
       const qDay = q.day, sDay = swap.day;
       q.day = sDay; swap.day = qDay;
