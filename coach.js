@@ -136,7 +136,7 @@ export function proposals(state, mon, ctx) {
   const qual = [block, ...alts].map((b, i) => ({ ...finish(quality(b, i ? Math.min(lvl, 1) : lvl, pc, trim)), kind: 'quality', type: b, rec: i === 0 }));
   // Sortie longue : au moins 16 km (choix de Maé, pour garder le 20 km à portée),
   // progression dans le bloc, semaine 4 plus courte. Étape 20 km : le 20 km une fois par bloc (≈ 1 fois par mois).
-  const base = state.goals.phase === 2 ? [17, 18, 20, 14] : [16, 17, 18, 14];
+  const base = state.goals.phase === 2 ? [17, 18, 20, 15] : [16, 17, 18, 15];
   let L = Math.min(state.goals.longKm, base[lvl] + cycle);
   // Règle Frandsen 2025 (BJSM) : pas plus de 10 % au-dessus de la plus longue des 30 derniers jours.
   if (ctx.longest30 > 0 && L > Math.round(ctx.longest30 * 1.1)) {
@@ -287,20 +287,10 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
     const ez = out.filter((x) => future(x) && x.kind === 'easy' && !x.mine);
     const fixed = out.filter((x) => future(x) && !ez.includes(x)).reduce((t, x) => t + x.km, 0);
     const want = (pr.light ? state.goals.minKm : state.goals.minKm * 1.05) - doneKm - extrasKm - fixed;
-    // Semaine allégée : footing pas plus de 7 km ; s'il manque des km, une 4e sortie courte en option.
-    const cap = pr.light ? 7 : 10;
-    let short = want;
+    const cap = 10;
     if (ez.length) {
       const each = Math.min(cap, Math.max(5, Math.round(want / ez.length)));
       ez.forEach((x) => { const strides = /lignes droites/.test(x.title); Object.assign(x, easy(each, pr.pc, strides), { day: x.day }); });
-      short = want - each * ez.length;
-    }
-    if (pr.light && short >= 2.5) {
-      const d = days7.filter((d) => free(d, null) && !busy(d) && dateOf(d) > ctx.today).sort((a, b) => (cfg.days[a] ? 0 : 1) - (cfg.days[b] ? 0 : 1) || a - b)[0];
-      if (d != null) {
-        const km = Math.min(6, Math.max(4, Math.round(short)));
-        out.push({ ...easy(km, pr.pc, false), title: 'Footing ' + km + ' km (en option)', why: 'Semaine allégée : plutôt qu’un long footing, une petite sortie en plus pour tes km. Supprime-la si tu n’en as pas envie.', day: d, opt: true });
-      }
     }
     out.forEach((x) => { x.date = dateOf(x.day); });
     out.sort((a, b) => a.day - b.day);

@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-15.10';
+const APP_VERSION = '2026-12-15.11';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -97,7 +97,7 @@ function dayEditor(wk, day) {
     <span class="label" style="margin:0">Sortie longue</span>
     ${pr.longs.map((o, i) => opt('l', i, o.title, D.fmtDur(o.secs) + (o.rec ? ' · conseillé' : ''), same(o))).join('')}
     <span class="label" style="margin:0">Footing</span>
-    ${[5, 7, 10].map((km) => opt('e', km, 'Footing ' + km + ' km', 'Facile, tu dois pouvoir parler', cur && cur.kind === 'easy' && Math.round(cur.km) === km)).join('')}
+    ${[4, 5, 7, 10].map((km) => opt('e', km, 'Footing ' + km + ' km', 'Facile, tu dois pouvoir parler', cur && cur.kind === 'easy' && Math.round(cur.km) === km)).join('')}
     ${opt('r', 0, 'Repos', 'Pas de course ce jour-là', !cur)}
     <span class="muted small">Les autres jours ne bougent pas. Pour tout recalculer (jours, volume), passe par Planifier.</span></div>`;
 }
