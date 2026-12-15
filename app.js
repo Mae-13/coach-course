@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-15.6';
+const APP_VERSION = '2026-12-15.7';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -33,8 +33,15 @@ function ensureStart() {
   if (!st().plan.start) D.update((s) => { s.plan.start = D.ymd(D.monday()); });
 }
 function ctx() {
-  const runs = D.cleanRuns();
-  return { P: currentP(), pain: D.recentPain(), fatigue: D.recentFatigue(), longest30: D.longest30(runs), avg4: D.avg4(runs), doneDates: new Set(runs.map((r) => r.start.slice(0, 10))), today: D.ymd(new Date()) };
+  const runs = D.cleanRuns(), P = currentP();
+  // Courses faites, jour par jour : km et « dure » (nom de fractionné, ou allure plus vive que le seuil).
+  const done = {};
+  for (const r of runs) {
+    const k = r.start.slice(0, 10), o = done[k] || (done[k] = { km: 0, hard: false });
+    o.km += r.distC / 1000;
+    if (D.HARD_NAME.test(r.name || '') || (r.distC >= 3000 && isFinite(P) && r.moving / r.distC * 1000 < P * 1.02)) o.hard = true;
+  }
+  return { done, P: currentP(), pain: D.recentPain(), fatigue: D.recentFatigue(), longest30: D.longest30(runs), avg4: D.avg4(runs), doneDates: new Set(runs.map((r) => r.start.slice(0, 10))), today: D.ymd(new Date()) };
 }
 function week(mon = D.monday(), cfg) {
   ensureStart();
@@ -77,7 +84,17 @@ function dayEditor(wk, day) {
     <span class="label" style="margin:0">Footing</span>
     ${[5, 7, 10].map((km) => opt('e', km, 'Footing ' + km + ' km', 'Facile, tu dois pouvoir parler', cur && cur.kind === 'easy' && Math.round(cur.km) === km)).join('')}
     ${opt('r', 0, 'Repos', 'Pas de course ce jour-là', !cur)}
-    <span class="muted small">Le reste de la semaine ne bouge pas. Pour tout recalculer (jours, volume), passe par Planifier.</span></div>`;
+    <span class="muted small">Les autres jours ne bougent pas. Pour tout recalculer (jours, volume), passe par Planifier.</span></div>`;
+}
+
+function moveChooser(wk, sel, mon, today, runs) {
+  const chips = [0, 1, 2, 3, 4, 5, 6].filter((i) => i !== sel).map((i) => {
+    const k = D.ymd(D.addDays(mon, i));
+    if (k < today || D.runsOn(k, runs).length) return '';
+    const o = wk.sessions.find((x) => x.day === i);
+    return `<button class="opt" data-act="move-to" data-from="${sel}" data-to="${i}"><span class="bar" style="background:${o ? kindColor(o) : 'transparent'};width:4px;align-self:stretch;border-radius:4px"></span><span style="flex:1"><span class="t">${esc(D.dayN(i))} ${D.addDays(mon, i).getDate()}</span><span class="d">${o ? 'Échanger avec : ' + esc(o.title) : 'Jour libre'}</span></span></button>`;
+  }).join('');
+  return `<div class="card" style="gap:8px"><b>Vers quel jour ?</b>${chips || '<span class="muted">Plus de jour libre cette semaine.</span>'}</div>`;
 }
 
 function viewSemaine() {
@@ -91,7 +108,8 @@ function viewSemaine() {
     const d = D.addDays(mon, i), k = D.ymd(d);
     const s = wk.sessions.find((x) => x.day === i);
     const done = D.runsOn(k, runs).length;
-    return `<button class="day ${i === sel ? 'today' : ''}" data-act="sel-day" data-i="${i}" aria-pressed="${i === sel}" aria-label="${esc(D.dayN(i))} ${d.getDate()}"><span>${k === today ? '•' + l : l}</span><b>${d.getDate()}</b><span class="dot" style="background:${done ? '#F2F5EF' : s ? kindColor(s) : 'transparent'};${done ? 'outline:2px solid #7BC6A4' : ''}"></span></button>`;
+    const fut = k >= today;
+    return `<button class="day ${i === sel ? 'today' : ''}" data-act="sel-day" data-i="${i}" data-has="${s && fut && !done ? 1 : 0}" data-ok="${fut && !done ? 1 : 0}" aria-pressed="${i === sel}" aria-label="${esc(D.dayN(i))} ${d.getDate()}"><span>${k === today ? '•' + l : l}</span><b>${d.getDate()}</b><span class="dot" style="background:${done ? '#F2F5EF' : s ? kindColor(s) : 'transparent'};${done ? 'outline:2px solid #7BC6A4' : ''}"></span></button>`;
   }).join('');
   const selS = wk.sessions.find((x) => x.day === sel);
   const next = wk.sessions.filter((x) => x.date >= today && x.day !== sel);
@@ -117,9 +135,12 @@ function viewSemaine() {
     <section class="pad">
       ${wk.notes.map((n) => `<div class="note warn">${esc(n)}</div>`).join('')}
       ${!st().icu ? `<div class="note info">Relie intervals.icu dans l’onglet <a href="#donnees">Données</a> : tes courses Garmin arrivent seules et tes séances partent sur la montre.</div>` : ''}
-      <div class="between"><span class="label">${selDate === today ? 'Aujourd’hui · ' : ''}${esc(D.dayLabel(D.addDays(mon, sel)))}</span><button class="pill lake" style="border:0;cursor:pointer" data-act="edit-day">${ui.editDay ? 'Fermer' : 'Modifier ce jour'}</button></div>
-      ${selS ? card(selS) : `<div class="card"><span class="muted">${D.runsOn(selDate, runs).length ? 'Course faite ce jour-là, hors plan.' : 'Repos ce jour-là. Touche « Modifier ce jour » pour y mettre une séance.'}</span></div>`}
+      <div class="between"><span class="label">${selDate === today ? 'Aujourd’hui · ' : ''}${esc(D.dayLabel(D.addDays(mon, sel)))}</span>${selS && selDate >= today && !D.runsOn(selDate, runs).length ? '' : `<button class="pill lake" style="border:0;cursor:pointer" data-act="edit-day">${ui.editDay ? 'Fermer' : 'Ajouter une séance'}</button>`}</div>
+      ${selS ? card(selS) : `<div class="card"><span class="muted">${D.runsOn(selDate, runs).length ? 'Course faite ce jour-là, hors plan.' : 'Repos ce jour-là. Touche « Ajouter une séance » si tu veux courir ce jour-là.'}</span></div>`}
+      ${selS && selDate >= today && !D.runsOn(selDate, runs).length ? `<div class="acts"><button class="act" data-act="move-start" aria-pressed="${!!ui.moving}">⇄ Déplacer</button><button class="act" data-act="edit-day" aria-pressed="${!!ui.editDay}">✎ Changer</button><button class="act del" data-act="del-day" data-d="${sel}">🗑 Supprimer</button></div>` : ''}
+      ${ui.moving && selS ? moveChooser(wk, sel, mon, today, runs) : ''}
       ${ui.editDay ? dayEditor(wk, sel) : ''}
+      ${selS && selDate >= today ? '<span class="muted small" style="text-align:center">Astuce : tu peux aussi faire glisser une séance d’un jour à l’autre dans la bande du haut.</span>' : ''}
       ${D.runsOn(today, runs).length && !st().feedback['date:' + today] ? `<a class="btn" href="#ressenti/date:${today}">Noter mon ressenti</a>` : ''}
       <div class="between" style="margin-top:4px"><span class="label">Le reste de la semaine</span><span class="row" style="gap:14px"><a href="#planifier" style="font-weight:700;color:var(--forest);padding:8px 0;text-decoration:none">Planifier</a><a href="#ajouter" style="font-weight:700;color:#C2410C;padding:8px 0;text-decoration:none">+ Ajouter</a></span></div>
       ${next.map(row).join('')}${extras.map(exRow).join('')}
@@ -430,28 +451,15 @@ $view.addEventListener('click', async (e) => {
     try { await I.pushSessions([s], C.icuText); toast('Séance envoyée vers ta montre'); } catch (err) { toast(err.message); }
     render();
   }
-  if (act === 'sel-day') { ui.sel = Number(b.dataset.i); ui.editDay = false; render(); }
-  if (act === 'edit-day') { ui.editDay = !ui.editDay; render(); }
+  if (act === 'sel-day') { if (dragJustEnded) return; ui.sel = Number(b.dataset.i); ui.editDay = false; ui.moving = false; render(); }
+  if (act === 'edit-day') { ui.editDay = !ui.editDay; ui.moving = false; render(); }
   if (act === 'set-day') {
-    const mon = D.monday(), k = D.ymd(mon), day = Number(b.dataset.d), t = b.dataset.t, v = Number(b.dataset.v);
-    const before = week(mon).sessions;
-    const cfg = structuredClone(weekCfg(mon));
-    cfg.over = cfg.over || {};
-    cfg.over[day] = t === 'q' || t === 'l' ? { t, i: v } : t === 'e' ? { t, km: v } : { t: 'r' };
-    D.update((s) => { s.plan.weeks[k] = cfg; });
-    ui.editDay = false;
-    toast('Séance du jour modifiée');
-    if (st().icu) {
-      try {
-        const after = week(mon).sessions, today = D.ymd(new Date());
-        const gone = before.filter((x) => x.date >= today && st().sent[x.key] && !after.some((y) => y.key === x.key)).map((x) => x.key);
-        await I.deleteSessions(gone);
-        const ns = after.filter((x) => x.day === day && x.date >= today);
-        if (ns.length) { await I.pushSessions(ns, C.icuText); toast('Séance modifiée et envoyée sur ta montre'); }
-      } catch (err) { toast('Modifiée, mais envoi impossible : ' + err.message); }
-    }
-    render();
+    const day = Number(b.dataset.d), t = b.dataset.t, v = Number(b.dataset.v);
+    await changeDays((over) => { over[day] = t === 'q' || t === 'l' ? { t, i: v } : t === 'e' ? { t, km: v } : { t: 'r', del: true }; }, [day], t === 'r' ? 'Séance supprimée' : 'Séance du jour modifiée');
   }
+  if (act === 'del-day') { const day = Number(b.dataset.d); ui.moving = false; await changeDays((over) => { over[day] = { t: 'r', del: true }; }, [day], 'Séance supprimée'); }
+  if (act === 'move-start') { ui.moving = !ui.moving; ui.editDay = false; render(); }
+  if (act === 'move-to') { await moveSession(Number(b.dataset.from), Number(b.dataset.to)); }
   if (act === 'force-update') { b.textContent = 'Mise à jour…'; await forceUpdate(); }
   if (act === 'del-extra') { const i = Number(b.dataset.i); D.update((s) => { s.extras.splice(i, 1); }); toast('Séance supprimée'); render(); }
   if (act === 'manage') { ui.manage = !ui.manage; render(); }
@@ -502,6 +510,79 @@ $view.addEventListener('click', async (e) => {
     else { b.dataset.sure = '1'; b.textContent = 'Touche encore pour confirmer'; }
   }
 });
+// ---------- changer, supprimer, déplacer une séance ----------
+// Traduit une séance affichée en choix « à la main » (cfg.over) pour la semaine en cours.
+function overOf(s, pr) {
+  if (s.kind === 'quality') { const i = pr.qual.findIndex((o) => o.title === s.title); return { t: 'q', i: Math.max(0, i) }; }
+  if (s.kind === 'long') { const i = pr.longs.findIndex((o) => o.title === s.title); return { t: 'l', i: Math.max(0, i) }; }
+  return { t: 'e', km: Math.max(3, Math.round(s.km)), s: /lignes droites/.test(s.title) };
+}
+async function changeDays(mutate, days, msg) {
+  const mon = D.monday(), k = D.ymd(mon), today = D.ymd(new Date());
+  const before = week(mon).sessions;
+  const cfg = structuredClone(weekCfg(mon));
+  cfg.over = cfg.over || {};
+  mutate(cfg.over, before);
+  D.update((s) => { s.plan.weeks[k] = cfg; });
+  ui.editDay = false; ui.moving = false;
+  const after = week(mon).sessions;
+  const hard = after.filter((x) => x.kind !== 'easy' && x.date >= today).map((x) => x.day).sort((a, b) => a - b);
+  const tight = hard.some((d, i) => i && d - hard[i - 1] === 1);
+  toast(msg + (tight ? '. Attention : deux séances dures d’affilée' : ''));
+  if (st().icu) {
+    try {
+      const gone = before.filter((x) => x.date >= today && st().sent[x.key] && !after.some((y) => y.key === x.key)).map((x) => x.key);
+      await I.deleteSessions(gone);
+      const ns = after.filter((x) => days.includes(x.day) && x.date >= today);
+      if (ns.length) { await I.pushSessions(ns, C.icuText); toast(msg + ' et montre à jour'); }
+      else if (gone.length) toast(msg + ' et retirée de ta montre');
+    } catch (err) { toast(msg + ', mais montre pas mise à jour : ' + err.message); }
+  }
+  render();
+}
+// Déplace la séance du jour « from » vers « to ». S'il y avait déjà une séance, les deux s'échangent.
+async function moveSession(from, to) {
+  if (from === to) return;
+  const mon = D.monday(), today = D.ymd(new Date());
+  const wk = week(mon), a = wk.sessions.find((x) => x.day === from), b = wk.sessions.find((x) => x.day === to);
+  if (!a || D.ymd(D.addDays(mon, to)) < today) return;
+  ui.sel = to;
+  await changeDays((over) => {
+    over[to] = overOf(a, wk.pr);
+    over[from] = b && D.ymd(D.addDays(mon, from)) >= today ? overOf(b, wk.pr) : { t: 'r' };
+  }, [from, to], b ? 'Séances échangées' : 'Séance déplacée au ' + D.dayN(to).toLowerCase());
+}
+// Glisser une séance d'un jour à l'autre dans la bande des jours (doigt ou souris).
+let drag = null, dragJustEnded = false;
+function dayAt(x, y) { const el = document.elementFromPoint(x, y); const d = el && el.closest('.day'); return d ? Number(d.dataset.i) : null; }
+$view.addEventListener('pointerdown', (e) => {
+  const el = e.target.closest('.day[data-has="1"]');
+  if (!el) return;
+  drag = { from: Number(el.dataset.i), x: e.clientX, y: e.clientY, on: false, el };
+});
+$view.addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  if (!drag.on && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 12) return;
+  if (!drag.on) { drag.on = true; drag.el.classList.add('dragging'); }
+  e.preventDefault();
+  const to = dayAt(e.clientX, e.clientY);
+  document.querySelectorAll('.day.drop').forEach((d) => d.classList.remove('drop'));
+  const t = to != null && document.querySelector('.day[data-i="' + to + '"][data-ok="1"]');
+  if (t && to !== drag.from) t.classList.add('drop');
+});
+const endDrag = async (e) => {
+  if (!drag) return;
+  const d = drag; drag = null;
+  document.querySelectorAll('.day.drop,.day.dragging').forEach((x) => x.classList.remove('drop', 'dragging'));
+  if (!d.on) return;
+  dragJustEnded = true; setTimeout(() => { dragJustEnded = false; }, 350);
+  const to = e.type === 'pointerup' ? dayAt(e.clientX, e.clientY) : null;
+  const ok = to != null && document.querySelector('.day[data-i="' + to + '"][data-ok="1"]');
+  if (ok && to !== d.from) await moveSession(d.from, to);
+};
+$view.addEventListener('pointerup', endDrag);
+$view.addEventListener('pointercancel', endDrag);
+
 $view.addEventListener('change', async (e) => {
   if (e.target.id === 'imp-hist' && e.target.files[0]) {
     try { const obj = JSON.parse(await e.target.files[0].text()); const list = Array.isArray(obj) ? obj : obj.activities; if (!Array.isArray(list)) throw new Error(); const n = D.mergeActivities(list); toast(n + ' course(s) ajoutée(s)'); render(); }

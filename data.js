@@ -197,7 +197,7 @@ export function hrMax() {
 // Plafond de FC pour les sorties faciles : réglable, sinon 78 % de la FC max.
 export function easyCeil() { return state.goals.easyHr || Math.round(hrMax().value * 0.78); }
 // Sorties faciles avec FC (montre) : ni fractionné ni test d'après le nom, et allure lente.
-const HARD_NAME = /(^|\W)(fr|fraction\w*|seuil|30.?30|c[oô]tes?|vma|test|tempo|max|\d+\s?x\s?\d+\w*)(\W|$)/i;
+export const HARD_NAME = /(^|\W)(fr|fraction\w*|seuil|30.?30|c[oô]tes?|vma|test|tempo|max|\d+\s?x\s?\d+\w*)(\W|$)/i;
 export function easyRuns(list = cleanRuns(), days = 56) {
   const lim = ymd(addDays(new Date(), -days));
   const P = est10k(new Date(), list);

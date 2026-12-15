@@ -1,7 +1,7 @@
 // Le coach : plan par phases vers l'objectif, propositions de la semaine, règles de sécurité.
 // Règles reprises de coachs open source (OpenRun, strava-running-coach, Long Run Hybrid Coach),
 // avec leurs sources dans README.md.
-import { addDays, ymd, parseYmd, fmtPace, fmtDur, wd } from './data.js';
+import { addDays, ymd, parseYmd, fmtPace, fmtDur, wd, dayN as dayName } from './data.js';
 
 export const COLORS = { warm: '#7BC6A4', work: '#FF6B4A', hill: '#2F7FA8', tempo: '#E2A13B', goal: '#FC5A1E', rec: '#C9D8CF', cool: '#7BC6A4', easy: '#7BC6A4', long: '#2F7FA8', extra: '#A9D8EE' };
 
@@ -170,7 +170,9 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
   if (!avail.length && !fixedRuns) return { sessions: out, km: extrasKm, notes: ['Aucun jour choisi cette semaine.'], pr };
   const overLong = Object.entries(over).find(([, o]) => o.t === 'l');
   const longDay = overLong ? Number(overLong[0]) : [0, 6].map((js) => avail.find((i) => wd(i) === js)).find((x) => x != null) ?? avail[avail.length - 1];
-  let nRuns = Math.max(0, Math.min(state.goals.runsPerWeek - fixedRuns, avail.length));
+  // Une séance supprimée à la main (del) n'est pas remplacée ailleurs par le coach.
+  const deleted = ov.filter((o) => o.t === 'r' && o.del).length;
+  let nRuns = Math.max(0, Math.min(state.goals.runsPerWeek - fixedRuns - deleted, avail.length));
   if (!hasL && longDay != null && nRuns > 0) { out.push({ ...pr.longs[Math.min(cfg.long ?? 0, 2)], day: longDay }); }
   let rest = avail.filter((d) => d !== longDay);
   const lgSteps = hasL ? (pr.longs[overLong[1].i] || pr.longs[0]).steps : (out[0] ? out[0].steps : []);
@@ -216,18 +218,69 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
     if (ns) out.push({ ...ns, day, date: ymd(addDays(mon, day)), mine: true });
   }
   out.sort((a, b) => a.day - b.day);
-  // Séance clé ratée (OpenRun) : si le fractionné est passé sans course ce jour-là,
-  // on le déplace sur un footing à venir qui n'est pas collé à la sortie longue.
-  const q = out.find((s) => s.kind === 'quality');
-  if (q && !q.mine && ctx.today && q.date < ctx.today && !ctx.doneDates.has(q.date)) {
-    const swap = out.find((s) => s.kind === 'easy' && !s.mine && s.date >= ctx.today && (longDay == null || Math.abs(s.day - longDay) > 1));
-    if (swap) {
-      const qDay = q.day, sDay = swap.day;
-      q.day = sDay; swap.day = qDay;
-      out.forEach((s) => { s.date = ymd(addDays(mon, s.day)); });
-      out.sort((a, b) => a.day - b.day);
-      notes.push('Fractionné pas fait à sa date : je l’ai déplacé au ' + q.date.slice(8) + ', à la place d’un footing.');
+  // Ajustement à ce qui a vraiment été couru cette semaine (règle OpenRun + repos après une sortie).
+  // - Jours passés : on n'y laisse que les séances faites. Footing raté : abandonné.
+  // - Une course dure faite (fractionné, seuil…) compte comme le fractionné de la semaine ; une course
+  //   longue comme la sortie longue. On ne les reprogramme pas.
+  // - Le nombre de sorties restantes tient compte des courses déjà faites.
+  // - Pas de séance le lendemain d'une course : elle glisse sur un jour libre, sinon le footing saute.
+  if (ctx.today) {
+    const dateOf = (d) => ymd(addDays(mon, d));
+    const doneOn = (d) => (ctx.done && ctx.done[dateOf(d)]) || (ctx.doneDates.has(dateOf(d)) ? { km: 0, hard: false } : null);
+    const days7 = [0, 1, 2, 3, 4, 5, 6];
+    const doneDays = days7.filter((d) => dateOf(d) <= ctx.today && doneOn(d));
+    const missed = (x) => dateOf(x.day) < ctx.today && !doneOn(x.day);
+    const future = (x) => dateOf(x.day) > ctx.today || (dateOf(x.day) === ctx.today && !doneOn(x.day));
+    const longKm = (out.find((x) => x.kind === 'long') || pr.longs[0]).km;
+    const qDoneDay = doneDays.find((d) => doneOn(d).hard || out.some((x) => x.day === d && x.kind === 'quality'));
+    const lDoneDay = doneDays.find((d) => doneOn(d).km >= Math.max(12, longKm * 0.75) || out.some((x) => x.day === d && x.kind === 'long'));
+    const dn = (d) => dayName(d).toLowerCase();
+    for (let i = out.length - 1; i >= 0; i--) if (out[i].kind === 'easy' && missed(out[i])) out.splice(i, 1);
+    // Séance clé déjà couverte par une course faite : on ne la remet pas (si elle vient du coach).
+    for (let i = out.length - 1; i >= 0; i--) {
+      const x = out[i];
+      if (!(missed(x) || (future(x) && !x.mine))) continue;
+      if (x.kind === 'quality' && qDoneDay != null && qDoneDay !== x.day) {
+        out.splice(i, 1, ...(missed(x) ? [] : [{ ...easy(Math.max(5, Math.round(x.km)), pr.pc, false), day: x.day }]));
+        notes.push('Fractionné déjà fait ' + dn(qDoneDay) + ' : pas de 2e séance dure cette semaine.');
+      } else if (x.kind === 'long' && lDoneDay != null && lDoneDay !== x.day) {
+        out.splice(i, 1, ...(missed(x) ? [] : [{ ...easy(8, pr.pc, false), day: x.day }]));
+        notes.push('Sortie longue déjà faite ' + dn(lDoneDay) + ' : on ne la refait pas.');
+      }
     }
+    const busy = (d) => out.some((x) => x.day === d);
+    // Lendemain d'un fractionné ou d'une sortie longue (faits ou prévus) : pas de course.
+    // Après un petit footing ou le tapis du kiné, courir reste possible.
+    const bigDone = (d) => { const r = doneOn(d); return r && dateOf(d) <= ctx.today && (r.hard || r.km >= Math.max(12, longKm * 0.75) || out.some((x) => x.day === d && x.kind !== 'easy')); };
+    const afterRun = (d) => d > 0 && (bigDone(d - 1) || out.some((x) => x.day === d - 1 && x.kind !== 'easy' && !missed(x) && !doneOn(d - 1)));
+    const free = (d, self) => dateOf(d) >= ctx.today && !(d in over) && !doneOn(d) && !afterRun(d)
+      && !out.some((x) => x !== self && x.day === d && (x.kind !== 'easy' || x.mine))
+      && !out.some((x) => x !== self && x.kind !== 'easy' && Math.abs(x.day - d) <= 1 && !missed(x)) || false;
+    const place = (k, d) => { const ei = out.findIndex((x) => x !== k && x.day === d && x.kind === 'easy'); if (ei >= 0) out.splice(ei, 1); k.day = d; };
+    // Séance clé ratée : déplacée sur un jour à venir.
+    const keys = out.filter((x) => x.kind !== 'easy' && missed(x)).sort((a) => (a.kind === 'long' ? -1 : 1));
+    for (const k of keys) {
+      const pref = (d) => k.kind === 'long' ? ([0, 6].includes(wd(d)) ? 0 : 20) + (cfg.days[d] ? 0 : 5) - d * 0.1 : (cfg.days[d] ? 0 : 10) + d * 0.1;
+      const d = days7.filter((d) => free(d, k) && (k.kind === 'easy' || !out.some((x) => x !== k && x.kind !== 'easy' && Math.abs(x.day - d) <= 1))).sort((a, b) => pref(a) - pref(b))[0];
+      const [name, e] = k.kind === 'long' ? ['Sortie longue', 'e'] : ['Fractionné', ''];
+      if (d == null) { out.splice(out.indexOf(k), 1); notes.push(name + ' pas fait' + e + ' à sa date et plus de place cette semaine : on passe à la suite.'); continue; }
+      place(k, d);
+      notes.push(name + ' pas fait' + e + ' à sa date : déplacé' + e + ' au ' + dn(d) + '.');
+    }
+    // Repos le lendemain d'un fractionné ou d'une sortie longue.
+    for (const x of out.filter((x) => future(x) && !x.mine && afterRun(x.day))) {
+      const d = days7.filter((d) => d > x.day && free(d, x) && !busy(d)).sort((a, b) => (cfg.days[a] ? 0 : 5) + a * 0.1 - ((cfg.days[b] ? 0 : 5) + b * 0.1))[0];
+      const name = x.kind === 'long' ? 'La sortie longue' : x.kind === 'quality' ? 'Le fractionné' : 'Le footing';
+      const why = bigDone(x.day - 1) ? 'Grosse séance faite ' + dn(x.day - 1) : 'Séance dure prévue ' + dn(x.day - 1);
+      if (d != null) { notes.push(why + ' : ' + name.toLowerCase() + ' du ' + dn(x.day) + ' passe au ' + dn(d) + '.'); x.day = d; }
+      else if (x.kind === 'easy') { out.splice(out.indexOf(x), 1); notes.push(why + ' : repos le ' + dn(x.day) + ' plutôt qu’un footing.'); }
+    }
+    // Nombre de sorties : celles déjà faites comptent.
+    const left = Math.max(0, state.goals.runsPerWeek - deleted - doneDays.length);
+    let extra = out.filter(future).length - left;
+    for (let i = out.length - 1; i >= 0 && extra > 0; i--) if (future(out[i]) && out[i].kind === 'easy' && !out[i].mine) { out.splice(i, 1); extra--; }
+    out.forEach((x) => { x.date = dateOf(x.day); });
+    out.sort((a, b) => a.day - b.day);
   }
   out.forEach((s) => { s.key = s.date + ':' + s.kind; });
   const km = out.reduce((s, x) => s + x.km, 0) + extrasKm;

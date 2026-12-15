@@ -104,3 +104,10 @@ pre.copy{white-space:pre-wrap;background:var(--card);border-radius:12px;padding:
 .pred b{font-family:Archivo,sans-serif;font-size:18px}
 .x{border:0;background:transparent;color:var(--muted);font-size:20px;padding:6px 8px;cursor:pointer}
 .rules li{margin:0 0 8px;font-size:14px;line-height:1.4}
+.acts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.act{font:inherit;font-weight:700;font-size:14px;padding:12px 6px;border-radius:12px;border:1px solid var(--mist,#D7E8DA);background:#fff;color:var(--forest);cursor:pointer}
+.act[aria-pressed="true"]{background:var(--forest);color:#fff}
+.act.del{color:#B42318}
+.day[data-has="1"]{touch-action:none}
+.day.dragging{opacity:.45;transform:scale(.92)}
+.day.drop{outline:3px dashed #FC5A1E;outline-offset:2px}
