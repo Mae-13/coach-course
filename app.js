@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-15.20';
+const APP_VERSION = '2026-12-15.21';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -388,10 +388,10 @@ function viewObjectifs() {
 
 function viewProgres() {
   const runs = D.cleanRuns(), g = st().goals, mon = D.monday();
-  const pred = D.predictions(new Date(), runs, 60);
+  const pred = D.predictions(new Date(), runs);
   const dist = g.phase === 2 ? 20000 : 10000;
   const weeks = [...Array(10)].map((_, i) => D.addDays(mon, -7 * (9 - i)));
-  const est = weeks.map((m) => { const p = D.predictions(D.addDays(m, 6), runs, 60); return p ? p.targets[dist].pace : NaN; });
+  const est = weeks.map((m) => { const p = D.predictions(D.addDays(m, 6), runs); return p ? p.targets[dist].pace : NaN; });
   const cur = pred ? pred.targets[dist].pace : NaN;
   const first = est.find((x) => isFinite(x));
   const gp = g.phase === 2 ? g.pace20 : g.pace10;
@@ -404,7 +404,6 @@ function viewProgres() {
   const names = { 5000: '5 km', 10000: '10 km', 20000: '20 km', 21097: 'Semi' };
   const dd = (d) => esc(D.shortDate(D.parseYmd(d.start.slice(0, 10))));
   const recs = D.records(runs);
-  const todayTxt = esc(D.shortDate(new Date()).replace(/\.$/, ''));
   const when = (w) => esc(D.addDays(new Date(), w * 7).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }));
   const etaTxt = !eta ? 'Pas encore assez de courses pour estimer.' : eta.reached ? 'D’après tes courses, ton objectif de ' + D.fmtPace(gp) + '/km est à ta portée : place au test !'
     : 'Objectif ' + D.fmtPace(gp) + '/km : atteignable entre ' + when(eta.wMin) + ' et ' + when(eta.wMax) + ' (dans ' + eta.wMin + ' à ' + eta.wMax + ' semaines), si tu progresses au rythme habituel.';
@@ -418,12 +417,12 @@ function viewProgres() {
         <div class="medals">${[5000, 10000, 20000].map((T, i) => { const r = recs[T]; return `<div class="medal m${i}"><span class="disc"><span>${T / 1000}</span><small>km</small></span>
           <b class="tm">${r ? D.fmtTime(r.time) : '–'}</b><span class="pc">${r ? D.fmtPace(r.pace) + '/km' : '&nbsp;'}</span><span class="dt">${r ? esc(D.parseYmd(r.run.start.slice(0, 10)).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: '2-digit' })) : '&nbsp;'}</span></div>`; }).join('')}</div>
         <span class="muted small" style="text-align:right">*échelle Garmin</span></div>
-      ${pred ? `<div class="card"><b>Ce que tu pourrais courir à fond aujourd’hui (${todayTxt})</b>
+      ${pred ? `<div class="card"><b>Prédictions</b>
         <div class="pred">${D.TARGETS.map((D_) => { const t = pred.targets[D_]; return `<span>${names[D_]}</span><b>${D.fmtTime(t.cons)}</b><span class="muted">${D.fmtPace(t.pace)}/km</span>`; }).join('')}</div>
-        <span class="muted small">C’est une estimation, pas un objectif : elle se calcule à partir de tes meilleures courses des 60 derniers jours (la meilleure : ${D.fmtKm(pred.from.distC)} km le ${dd(pred.from)}), avec deux méthodes classiques (VDOT de Daniels et formule de Riegel). Pas besoin de courir à fond pour la mesurer, mais un test ou une séance rapide la fait bouger. Le 20 km et le semi supposent des sorties longues régulières.</span></div>` : '<div class="note info">Pas encore assez de courses : relie intervals.icu ou importe ton historique dans Données.</div>'}
+        <span class="muted small" style="text-align:right">*méthodes Daniels (VDOT) et Riegel</span></div>` : '<div class="note info">Pas encore assez de courses : relie intervals.icu ou importe ton historique dans Données.</div>'}
       <div class="card"><b>Ton allure ${dist / 1000} km estimée, semaine après semaine</b>
         <div class="bars">${est.map((e, i) => `<div class="col"><span>${D.fmtPace(e)}</span><div style="height:${isFinite(e) ? Math.round(15 + (maxS - e) / (maxS - minS) * 85) : 0}%;background:${i === est.length - 1 ? 'var(--hard)' : 'var(--forest)'}"></div><small class="dl">${esc(weeks[i].getDate() + '/' + (weeks[i].getMonth() + 1))}</small></div>`).join('')}</div>
-        <span class="muted small">Chaque barre = une semaine (date du dimanche), de la plus ancienne à gauche à cette semaine en orange. Plus la barre est haute, plus tu es rapide. Si elle baisse, ça ne veut pas dire que tu régresses : une bonne course est sortie des 60 derniers jours sans être remplacée. Un test ou un fractionné réussi la fait remonter.</span></div>
+        <span class="muted small">Chaque barre = une semaine (date du dimanche), de la plus ancienne à gauche à cette semaine en orange. Plus la barre est haute, plus tu es rapide. Une course compte à 100 % pendant un mois, puis de moins en moins : sans course rapide récente, la courbe descend doucement. Un test ou un fractionné réussi la fait remonter.</span></div>
       <div class="card"><b>Kilomètres par semaine</b>
         <div class="bars" style="height:100px;position:relative">${kms.map((k) => `<div class="col"><span>${Math.round(k)}</span><div style="height:${Math.round(k / kmMax * 100)}%;background:${k >= g.minKm ? 'var(--lake)' : 'var(--lakelt)'}"></div></div>`).join('')}
         <div style="position:absolute;left:0;right:0;bottom:${g.minKm / kmMax * 100}%;border-top:2px dashed var(--btn)"></div></div>
@@ -453,7 +452,7 @@ function viewPlan() {
   const g = st().goals, phase = C.PHASES[g.phase || 1], mon = D.monday();
   const wk = week(mon);
   const w = wk.pr.w, cur = Math.floor(w / 4) % 4;
-  const pred = D.predictions(new Date(), D.cleanRuns(), 60);
+  const pred = D.predictions(new Date(), D.cleanRuns());
   const eta10 = D.goalEta(g.pace10, 10000, pred);
   const blockStart = (i) => D.addDays(D.parseYmd(g.phase === 2 && st().plan.phase2Start ? st().plan.phase2Start : st().plan.start), (Math.floor(w / 16) * 16 + i * 4) * 7);
   return `<section class="top"><h1>Mon plan</h1><span class="muted">${esc(phase.name)} : ${D.fmtPace(g.phase === 2 ? g.pace20 : g.pace10)}/km. Pas de date imposée, le plan avance par blocs de 4 semaines.</span><a class="pill lake" href="#objectifs">Mes objectifs et mes jours dispo ›</a></section>

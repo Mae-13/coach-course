@@ -224,22 +224,28 @@ export function timeForVdot(V, dist) {
 }
 export const TARGETS = [5000, 10000, 20000, 21097];
 // Meilleurs efforts (sorties entières, distances corrigées) sur une fenêtre de jours.
-export function predictions(endDate = new Date(), list = cleanRuns(), days = 60) {
+export function predictions(endDate = new Date(), list = cleanRuns(), days = 120) {
   const end = endDate.getTime(), start = end - days * 864e5;
-  // Écarte les efforts invraisemblables (GPS fou) : VDOT > 6 % au-dessus de la médiane de tes 5 meilleurs.
+  // Écarte les efforts invraisemblables (GPS fou) : VDOT > 6 % au-dessus du 3e meilleur.
   const all = list.filter((a) => a.distC >= 1600 && !a.trainer && !a.suspect).map((a) => vdot(a.distC, a.moving)).sort((x, y) => y - x);
   const cap = all.length >= 5 ? all[2] * 1.06 : Infinity;
   const eff = list.filter((a) => { const t = parseYmd(a.start.slice(0, 10)).getTime(); return t <= end && t >= start && a.distC >= 1600 && !a.trainer && !a.suspect && vdot(a.distC, a.moving) <= cap; });
   if (!eff.length) return null;
+  // Pas de coupure nette : une course compte pleinement pendant 30 jours, puis perd 0,4 point de VDOT
+  // par mois (la forme se perd doucement si on ne la confirme pas).
+  const age = (a) => (end - parseYmd(a.start.slice(0, 10)).getTime()) / 864e5;
+  const adj = (a) => vdot(a.distC, a.moving) - 0.4 * Math.max(0, age(a) - 30) / 30;
   let best = null;
-  for (const a of eff) { const v = vdot(a.distC, a.moving); if (!best || v > best.v) best = { v, a }; }
+  for (const a of eff) { const v = adj(a); if (!best || v > best.v) best = { v, a }; }
   const out = { vdot: best.v, from: best.a, targets: {} };
+  const raw = vdot(best.a.distC, best.a.moving);
   for (const D of TARGETS) {
     const tV = timeForVdot(best.v, D);
-    let tR = Infinity, rFrom = null;
-    for (const a of eff) { if (a.distC < D * 0.4) continue; const t = a.moving * Math.pow(D / a.distC, 1.06); if (t < tR) { tR = t; rFrom = a; } }
+    // Riegel depuis la même course, avec le même vieillissement.
+    const tR0 = best.a.distC >= D * 0.4 ? best.a.moving * Math.pow(D / best.a.distC, 1.06) : Infinity;
+    const tR = isFinite(tR0) ? tR0 * timeForVdot(best.v, D) / timeForVdot(raw, D) : Infinity;
     const cons = isFinite(tR) ? (tV + tR) / 2 : tV;
-    out.targets[D] = { vdot: tV, riegel: isFinite(tR) ? tR : null, cons, pace: cons / (D / 1000), rFrom };
+    out.targets[D] = { vdot: tV, riegel: isFinite(tR) ? tR : null, cons, pace: cons / (D / 1000), rFrom: best.a };
   }
   return out;
 }
@@ -264,7 +270,7 @@ export function records(list = cleanRuns(), dists = [5000, 10000, 20000]) {
 }
 // Allure 10 km actuelle (s/km), utilisée pour les allures d'entraînement.
 export function est10k(endDate = new Date(), list = cleanRuns()) {
-  const p = predictions(endDate, list, 60);
+  const p = predictions(endDate, list);
   return p ? p.targets[10000].pace : NaN;
 }
 // Objectif réaliste : gain de 0,12 à 0,25 VDOT par semaine (OpenRun / Daniels).
