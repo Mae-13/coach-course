@@ -1,0 +1,65 @@
+// Connexion à intervals.icu depuis le téléphone (clé API personnelle, appels directs).
+// intervals.icu reçoit les courses de la montre Garmin et renvoie les séances planifiées vers la montre.
+import { get, update, fromIcu, ymd, addDays } from './data.js';
+
+const API = 'https://intervals.icu/api/v1';
+const athlete = () => encodeURIComponent(get().settings.icuAthlete || '0');
+function headers(json) {
+  const key = get().settings.icuKey;
+  if (!key) throw new Error('Ajoute ta clé API intervals.icu dans Données.');
+  const h = { Authorization: 'Basic ' + btoa('API_KEY:' + key) };
+  if (json) h['Content-Type'] = 'application/json';
+  return h;
+}
+async function call(path, opts = {}) {
+  let r;
+  try { r = await fetch(API + path, { ...opts, headers: headers(!!opts.body) }); }
+  catch { throw new Error('intervals.icu ne répond pas. Vérifie ta connexion internet.'); }
+  if (r.status === 401 || r.status === 403) throw new Error('intervals.icu refuse la clé API. Vérifie-la dans Données.');
+  if (!r.ok) throw new Error('Erreur intervals.icu ' + r.status + '.');
+  const t = await r.text();
+  return t ? JSON.parse(t) : null;
+}
+
+export async function connect(key, athleteId) {
+  update((s) => { s.settings.icuKey = key.trim(); s.settings.icuAthlete = (athleteId || '0').trim() || '0'; });
+  const a = await call('/athlete/' + athlete());
+  update((s) => { s.icu = { name: a.firstname || a.name || '' }; });
+  return a;
+}
+export function disconnect() { update((s) => { s.icu = null; s.settings.icuKey = ''; }); }
+
+// Récupère les courses depuis la dernière synchro (ou depuis novembre 2025 la première fois).
+export async function sync() {
+  const st = get();
+  const icuActs = st.activities.filter((a) => a.id.startsWith('icu:'));
+  const last = icuActs.reduce((m, a) => (a.start > m ? a.start : m), '');
+  const oldest = last ? ymd(addDays(new Date(last.slice(0, 10) + 'T00:00:00'), -7)) : '2025-11-01';
+  const list = await call('/athlete/' + athlete() + '/activities?oldest=' + oldest + '&newest=' + ymd(addDays(new Date(), 1)));
+  const known = new Map(st.activities.map((a) => [a.id, a]));
+  let added = 0, skipped = 0;
+  for (const raw of list || []) {
+    const x = fromIcu(raw);
+    if (!x) { if (/run/i.test(raw.type || '') || raw.source === 'STRAVA') skipped++; continue; }
+    if (!known.has(x.id)) added++;
+    known.set(x.id, x);
+  }
+  update((s) => { s.activities = [...known.values()]; s.lastSync = new Date().toISOString(); });
+  return { added, skipped };
+}
+
+// Envoie (ou met à jour) des séances dans le calendrier intervals.icu, puis vers la montre.
+export async function pushSessions(sessions, textOf) {
+  const body = sessions.map((s) => ({
+    category: 'WORKOUT', type: 'Run', start_date_local: s.date + 'T00:00:00',
+    name: s.title, description: textOf(s), external_id: 'coach-course:' + s.key,
+  }));
+  const res = await call('/athlete/' + athlete() + '/events/bulk?upsert=true', { method: 'POST', body: JSON.stringify(body) });
+  update((st) => { for (const s of sessions) st.sent[s.key] = { date: s.date, at: new Date().toISOString() }; });
+  return res;
+}
+export async function deleteSessions(keys) {
+  if (!keys.length) return;
+  await call('/athlete/' + athlete() + '/events/bulk-delete', { method: 'PUT', body: JSON.stringify(keys.map((k) => ({ external_id: 'coach-course:' + k }))) });
+  update((st) => { for (const k of keys) delete st.sent[k]; });
+}

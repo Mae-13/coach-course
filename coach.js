@@ -1,0 +1,266 @@
+// Le coach : plan par phases vers l'objectif, propositions de la semaine, règles de sécurité.
+// Règles reprises de coachs open source (OpenRun, strava-running-coach, Long Run Hybrid Coach),
+// avec leurs sources dans README.md.
+import { addDays, ymd, parseYmd, fmtPace, fmtDur, wd } from './data.js';
+
+export const COLORS = { warm: '#7BC6A4', work: '#FF6B4A', hill: '#2F7FA8', tempo: '#E2A13B', goal: '#FC5A1E', rec: '#C9D8CF', cool: '#7BC6A4', easy: '#7BC6A4', long: '#2F7FA8', extra: '#A9D8EE' };
+
+// Types de séance de qualité.
+const T = { VITESSE: 0, COTES: 1, MINUTE: 2, SEUIL: 3, SPE10: 4, SPE20: 5 };
+const NAMES = ['30/30', 'Côtes', '1 min et 400 m', 'Seuil', 'Allure 10 km', 'Allure 20 km'];
+
+// Phases : d'abord le 10 km, puis le 20 km. Blocs de 4 semaines, la 4e plus légère.
+export const PHASES = {
+  1: { name: '10 km à allure objectif', dist: 10000, blocks: [T.VITESSE, T.SEUIL, T.COTES, T.SPE10], labels: ['Base vitesse', 'Seuil', 'Force (côtes)', 'Spécifique 10 km'] },
+  2: { name: '20 km à allure objectif', dist: 20000, blocks: [T.SEUIL, T.SPE20, T.MINUTE, T.SPE20], labels: ['Seuil long', 'Spécifique 20 km', 'Vitesse', 'Spécifique 20 km'] },
+};
+
+// Allures à partir de P (allure 10 km actuelle, s/km) et de l'objectif.
+// L'allure « objectif » des séances spécifiques ne descend pas sous 96 % de P :
+// on s'entraîne sur la forme du moment, pas sur l'objectif (règle OpenRun / Daniels).
+export function paces(P, goal, goal20 = goal) {
+  const g = Math.max(goal, P * 0.96);
+  return { easy: P * 1.15, long: P * 1.15, vma: P * 0.9, i1: P * 0.92, p400: P * 0.92, p1k: P * 0.96, seuil: P * 1.03, jog: P * 1.3, hill: P * 1.05, goal: g, goal20: Math.max(goal20, P * 1.0), goalReached: g <= goal + 0.5 };
+}
+
+const warm = (pc) => ({ kind: 'warm', t: 'Échauffement', d: '15 min footing + 3 accélérations progressives', secs: 900, pace: pc.easy });
+const cool = (pc) => ({ kind: 'cool', t: 'Retour au calme', d: '10 min très facile', secs: 600, pace: pc.easy * 1.03 });
+
+function finish(s) {
+  let secs = 0, m = 0;
+  for (const st of s.steps) {
+    const r = st.reps || 1;
+    const sec = st.secs != null && st.dist == null ? st.secs : (st.dist / 1000) * st.pace;
+    const dist = st.dist != null ? st.dist : (st.secs / st.pace) * 1000;
+    secs += sec * r; m += dist * r;
+  }
+  s.secs = secs; s.km = Math.round(m / 100) / 10;
+  return s;
+}
+
+// trim : 1 = normal, 0.7 = séance allégée (fatigue).
+function quality(type, lvl, pc, trim = 1) {
+  const L = Math.min(lvl, 3);
+  const n_ = (n) => Math.max(2, Math.round(n * trim));
+  const rep = (kind, t, d, o) => ({ kind, t, d, ...o });
+  if (type === T.VITESSE) {
+    const n = n_([10, 12, 14, 15][L]);
+    return { title: n + ' × 30 s vite / 30 s trot', tag: 'Vitesse', why: 'Des fractions courtes pour courir vite souvent, avec une foulée propre, sans t’épuiser.',
+      steps: [warm(pc), rep('work', n + ' × 30 s vite', 'Vite mais relâchée, pas un sprint', { secs: 30, reps: n, pace: pc.vma, recSecs: 30 }), rep('rec', '30 s de trot entre chaque', 'Ne t’arrête pas, trotte doucement', { secs: 30, reps: n, pace: pc.jog }), cool(pc)] };
+  }
+  if (type === T.COTES) {
+    const n = n_([6, 8, 8, 10][L]);
+    return { title: 'Côtes : ' + n + ' × 45 s en montée', tag: 'Côtes', why: 'Les côtes renforcent la poussée et la foulée, avec moins de chocs qu’un sprint sur le plat (Barnes 2013 : environ 2 % gagnés sur 5 km).',
+      steps: [warm(pc), rep('hill', n + ' × 45 s en montée', 'Pente 5 à 8 %, effort fort et régulier, buste droit', { secs: 45, reps: n, pace: pc.hill }), rep('rec', 'Redescente en trottinant', 'Environ 1 min 30, récupère bien', { secs: 90, reps: n, pace: pc.jog }), cool(pc)] };
+  }
+  if (type === T.MINUTE) {
+    if (L < 2) {
+      const n = n_([8, 10][L]);
+      return { title: n + ' × 1 min / 1 min', tag: 'Vitesse', why: 'Un cran plus long que le 30/30 : tu tiens l’allure rapide plus longtemps.',
+        steps: [warm(pc), rep('work', n + ' × 1 min soutenue', 'Allure d’un 3 km', { secs: 60, reps: n, pace: pc.i1 }), rep('rec', '1 min de trot', 'Récupération active', { secs: 60, reps: n, pace: pc.jog }), cool(pc)] };
+    }
+    const n = n_([6, 8][L - 2]);
+    return { title: n + ' × 400 m', tag: 'Vitesse', why: 'Des 400 m pour habituer ton corps à une allure bien plus rapide que ton objectif.',
+      steps: [warm(pc), rep('work', n + ' × 400 m', 'Régulière du début à la fin', { dist: 400, reps: n, pace: pc.p400 }), rep('rec', '1 min 30 de trot', 'Récupération active', { secs: 90, reps: n, pace: pc.jog }), cool(pc)] };
+  }
+  if (type === T.SEUIL) {
+    const o = [{ title: '3 × 8 min au seuil', n: 3, secs: 480, rec: 120 }, { title: '3 × 10 min au seuil', n: 3, secs: 600, rec: 120 }, { title: '2 × 15 min au seuil', n: 2, secs: 900, rec: 180 }, { title: '5 × 1 km', n: 5, dist: 1000, rec: 120, fast: true }][L];
+    const n = o.fast ? n_(o.n) : o.n;
+    const secs = o.fast ? null : Math.round(o.secs * (trim < 1 ? 0.75 : 1));
+    return { title: o.fast ? n + ' × 1 km' : (trim < 1 ? n + ' × ' + Math.round(secs / 60) + ' min au seuil' : o.title), tag: 'Seuil',
+      why: o.fast ? 'Des fractions longues un peu plus rapides que ton objectif : le cœur du travail pour le 10 km.' : 'Le seuil : une allure soutenue mais tenable, qui fait reculer la fatigue sur 10 et 20 km.',
+      steps: [warm(pc), rep('tempo', n + ' × ' + (o.fast ? '1 km' : Math.round(secs / 60) + ' min'), o.fast ? 'Un peu plus vite que ton allure objectif' : 'Soutenu mais contrôlé, tu peux dire quelques mots', { secs, dist: o.dist, reps: n, pace: o.fast ? pc.p1k : pc.seuil }), rep('rec', Math.round(o.rec / 60) + ' min de trot', 'Récupération active', { secs: o.rec, reps: n, pace: pc.jog }), cool(pc)] };
+  }
+  if (type === T.SPE10) {
+    const o = [{ n: 5, km: 1, rec: 90 }, { n: 4, km: 2, rec: 120 }, { n: 3, km: 3, rec: 150 }, { test: true }][L];
+    if (o.test && trim >= 1) {
+      return { title: 'Test : 10 km à allure objectif', tag: 'Test', why: 'Le contrôle de fin de bloc : tenir ' + fmtPace(pc.goal) + '/km sur 10 km. Pars à l’allure, pas plus vite, et accélère seulement sur le dernier km si tu peux.',
+        steps: [{ kind: 'warm', t: 'Échauffement', d: '10 min footing + 2 accélérations', secs: 600, pace: pc.easy }, rep('goal', '10 km à allure objectif', 'Régulière du début à la fin', { dist: 10000, pace: pc.goal }), cool(pc)] };
+    }
+    const x = o.test ? { n: 2, km: 3, rec: 150 } : o;
+    const n = n_(x.n);
+    return { title: n + ' × ' + x.km + ' km à allure objectif', tag: 'Allure 10 km', why: 'Courir à ' + fmtPace(pc.goal) + '/km par morceaux de plus en plus longs : le corps apprend l’allure, puis à la tenir.',
+      steps: [warm(pc), rep('goal', n + ' × ' + x.km + ' km', 'Allure objectif, régulière', { dist: x.km * 1000, reps: n, pace: pc.goal }), rep('rec', fmtDur(x.rec) + ' de trot', 'Récupération active', { secs: x.rec, reps: n, pace: pc.jog }), cool(pc)] };
+  }
+  // Spécifique 20 km
+  const o = [{ n: 3, km: 3 }, { n: 2, km: 5 }, { n: 3, km: 4 }, { n: 2, km: 4 }][L];
+  const n = n_(o.n);
+  return { title: n + ' × ' + o.km + ' km à allure objectif', tag: 'Allure 20 km', why: 'Des blocs longs à ' + fmtPace(pc.goal20) + '/km : la base pour tenir cette allure sur 20 km.',
+    steps: [warm(pc), rep('goal', n + ' × ' + o.km + ' km', 'Allure objectif, sans forcer la fin', { dist: o.km * 1000, reps: n, pace: pc.goal20 }), rep('rec', '2 min de trot', 'Récupération active', { secs: 120, reps: n, pace: pc.jog }), cool(pc)] };
+}
+
+function easy(km, pc, strides) {
+  const s = {
+    kind: 'easy', tag: 'Facile', title: 'Footing ' + km + ' km' + (strides ? ' + lignes droites' : ''),
+    why: strides ? 'Endurance de base, plus 4 × 20 s rapides et relâchées à la fin pour la foulée.' : 'Endurance de base, à une allure où tu peux parler.',
+    steps: [{ kind: 'easy', t: 'Footing ' + km + ' km', d: 'Tu dois pouvoir parler', dist: km * 1000, pace: pc.easy }],
+  };
+  if (strides) s.steps.push({ kind: 'work', t: '4 lignes droites', d: '20 s rapides et relâchées, 1 min en marchant entre', secs: 20, reps: 4, pace: pc.vma, recSecs: 60 });
+  return finish(s);
+}
+
+function long(km, pc, variant, goalKm = 0) {
+  const s = { kind: 'long', tag: 'Sortie longue', steps: [] };
+  if (variant === 'accel') {
+    s.title = km + ' km dont les 3 derniers plus vite';
+    s.why = 'Apprendre à accélérer quand la fatigue est là : exactement ce qui te manque sur la fin d’un 10 km.';
+    s.steps = [{ kind: 'long', t: (km - 3) + ' km tranquille', d: 'Allure confortable', dist: (km - 3) * 1000, pace: pc.long }, { kind: 'tempo', t: '3 km soutenus', d: 'Proche de ton allure 10 km, sans finir à bloc', dist: 3000, pace: pc.seuil }];
+  } else if (variant === 'goal') {
+    s.title = km + ' km dont ' + goalKm + ' à allure objectif';
+    s.why = 'Le cœur de la préparation 20 km : un bloc à ' + fmtPace(pc.goal20) + '/km en fin de sortie longue, quand les jambes sont déjà fatiguées.';
+    s.steps = [{ kind: 'long', t: (km - goalKm) + ' km tranquille', d: 'Allure confortable', dist: (km - goalKm) * 1000, pace: pc.long }, { kind: 'goal', t: goalKm + ' km à allure objectif', d: 'Régulière, sans accélérer à la fin', dist: goalKm * 1000, pace: pc.goal20 }];
+  } else {
+    s.title = km + ' km ' + (variant === 'slow' ? 'très tranquille' : 'tranquille');
+    s.why = variant === 'slow' ? 'Pour les jours de grande forme : la distance compte, pas l’allure.' : 'Garder ta capacité sur la distance, en endurance de base.';
+    s.steps = [{ kind: 'long', t: km + ' km', d: 'Tu dois pouvoir parler, marche quelques secondes si une douleur apparaît', dist: km * 1000, pace: variant === 'slow' ? pc.long * 1.04 : pc.long }];
+  }
+  return finish(s);
+}
+
+export function weekIndex(state, mon) {
+  const start = state.goals.phase === 2 && state.plan.phase2Start ? state.plan.phase2Start : state.plan.start;
+  if (!start) return 0;
+  return Math.max(0, Math.round((mon - parseYmd(start)) / (7 * 864e5)));
+}
+
+// ctx : { P, pain, fatigue, longest30 } calculés par l'appli.
+export function proposals(state, mon, ctx) {
+  const phase = PHASES[state.goals.phase || 1];
+  const w = weekIndex(state, mon), bi = Math.floor(w / 4) % 4, lvl = w % 4, cycle = Math.floor(w / 16);
+  const block = phase.blocks[bi];
+  const pc = paces(ctx.P, state.goals.pace10, state.goals.pace20 ?? state.goals.pace10);
+  const notes = [];
+  const trim = ctx.fatigue >= 4 ? 0.7 : 1;
+  if (trim < 1) notes.push('Fatigue notée à ' + ctx.fatigue + '/5 sur tes dernières séances : fractionné allégé de 30 %, même intensité (règle OpenRun).');
+  const alts = { [T.VITESSE]: [T.SEUIL, T.COTES], [T.SEUIL]: [T.VITESSE, T.COTES], [T.COTES]: [T.SEUIL, T.VITESSE], [T.MINUTE]: [T.SEUIL, T.COTES], [T.SPE10]: [T.SEUIL, T.MINUTE], [T.SPE20]: [T.SEUIL, T.MINUTE] }[block];
+  const qual = [block, ...alts].map((b, i) => ({ ...finish(quality(b, i ? Math.min(lvl, 1) : lvl, pc, trim)), kind: 'quality', type: b, rec: i === 0 }));
+  // Sortie longue : progression par bloc, semaine 4 plus courte.
+  const base = state.goals.phase === 2 ? [16, 17, 18, 14] : [15, 16, 17, 13];
+  let L = Math.min(state.goals.longKm, base[lvl] + cycle);
+  // Règle Frandsen 2025 (BJSM) : pas plus de 10 % au-dessus de la plus longue des 30 derniers jours.
+  if (ctx.longest30 > 0 && L > Math.floor(ctx.longest30 * 1.1)) {
+    const cap = Math.max(8, Math.floor(ctx.longest30 * 1.1));
+    notes.push('Sortie longue limitée à ' + cap + ' km : ta plus longue des 30 derniers jours fait ' + ctx.longest30.toFixed(1).replace('.', ',') + ' km, et dépasser +10 % augmente le risque de blessure.');
+    L = cap;
+  }
+  if (ctx.pain.max >= 3) { L = Math.max(8, Math.round(L * 0.8)); notes.push('Douleur notée à ' + ctx.pain.max + '/5 cette semaine : sortie longue raccourcie.'); }
+  const goalKm = Math.min(L - 4, [6, 8, 10, 6][lvl]);
+  // Étape 20 km : bloc à allure objectif dans la sortie longue conseillé pendant le bloc vitesse
+  // (ailleurs, il y a déjà une grosse séance dans la semaine).
+  const goalLong = block === T.MINUTE && lvl !== 3;
+  const longs = state.goals.phase === 2
+    ? (goalLong ? [{ ...long(L, pc, 'goal', goalKm), rec: true }, long(L, pc, 'normal'), long(Math.max(8, L - 3), pc, 'accel')]
+      : [{ ...long(L, pc, 'normal'), rec: true }, long(L, pc, 'goal', Math.min(goalKm, 6)), long(Math.max(8, L - 3), pc, 'accel')])
+    : [{ ...long(L, pc, 'normal'), rec: true }, long(Math.max(8, L - 3), pc, 'accel'), L + 2 <= state.goals.longKm ? long(L + 2, pc, 'slow') : long(Math.max(8, L - 5), pc, 'normal')];
+  return { w, phase, block: NAMES[block], blockLabel: phase.labels[bi], bi, lvl, light: lvl === 3, qual, longs, notes, pc };
+}
+
+// Place les séances sur les jours disponibles.
+// ctx.doneDates : dates où une course a été faite ; ctx.today : 'YYYY-MM-DD'.
+export function buildWeek(state, mon, cfg, ctx, extrasKm) {
+  const pr = proposals(state, mon, ctx);
+  const avail = cfg.days.map((on, i) => on ? i : -1).filter((i) => i >= 0);
+  const out = [];
+  const notes = pr.notes.slice();
+  if (!avail.length) return { sessions: out, km: extrasKm, notes: ['Aucun jour choisi cette semaine.'], pr };
+  const longDay = [0, 6].map((js) => avail.find((i) => wd(i) === js)).find((x) => x != null) ?? avail[avail.length - 1];
+  out.push({ ...pr.longs[Math.min(cfg.long ?? 0, 2)], day: longDay });
+  let rest = avail.filter((d) => d !== longDay);
+  const nRuns = Math.min(state.goals.runsPerWeek, avail.length);
+  let qd = null;
+  if (nRuns >= 2 && rest.length) {
+    // Jamais la veille de la sortie longue si possible, un jour facile autour (principe dur / facile).
+    const score = (d) => { const gap = (longDay - d + 7) % 7, after = (d - longDay + 7) % 7; return (gap >= 2 && after >= 2 ? 0 : 10) + Math.abs(wd(d) - 2); };
+    qd = rest.slice().sort((a, b) => score(a) - score(b))[0];
+    let q = pr.qual[Math.min(cfg.quality ?? 0, 2)];
+    if (ctx.pain.max >= 4 || ctx.pain.n3 >= 2) {
+      notes.push('Douleur forte ou répétée : la séance de qualité devient un footing. Si ça persiste, parles-en à ton kiné.');
+      q = easy(6, pr.pc, false);
+    }
+    // Règle OpenRun : si la sortie longue contient déjà un bloc à allure objectif,
+    // la 2e séance dure devient un footing avec lignes droites (une seule grosse séance).
+    const lg = out[0];
+    if (q.kind === 'quality' && lg.steps.some((x) => x.kind === 'goal') && q.type !== undefined) {
+      notes.push('Ta sortie longue a déjà un bloc à allure objectif : le fractionné devient un footing avec lignes droites.');
+      q = easy(Math.max(5, Math.round(q.km)), pr.pc, true);
+    }
+    out.push({ ...q, day: qd });
+    rest = rest.filter((d) => d !== qd && Math.abs(d - qd) !== 1).concat(rest.filter((d) => d !== qd && Math.abs(d - qd) === 1));
+  }
+  const nEasy = Math.max(0, nRuns - out.length);
+  const done = out.reduce((s, x) => s + x.km, 0) + extrasKm;
+  const target = pr.light ? state.goals.minKm : state.goals.minKm * 1.05;
+  const need = Math.max(0, target - done);
+  if (nEasy) {
+    const each = Math.min(10, Math.max(5, Math.round(need / nEasy)));
+    const hasStrides = out.some((x) => x.kind === 'easy');
+    rest.slice(0, nEasy).forEach((d, i) => out.push({ ...easy(each, pr.pc, i === 0 && !hasStrides), day: d }));
+  }
+  out.sort((a, b) => a.day - b.day);
+  out.forEach((s) => { s.date = ymd(addDays(mon, s.day)); });
+  // Séance clé ratée (OpenRun) : si le fractionné est passé sans course ce jour-là,
+  // on le déplace sur un footing à venir qui n'est pas collé à la sortie longue.
+  const q = out.find((s) => s.kind === 'quality');
+  if (q && ctx.today && q.date < ctx.today && !ctx.doneDates.has(q.date)) {
+    const swap = out.find((s) => s.kind === 'easy' && s.date >= ctx.today && Math.abs(s.day - longDay) > 1);
+    if (swap) {
+      const qDay = q.day, sDay = swap.day;
+      q.day = sDay; swap.day = qDay;
+      out.forEach((s) => { s.date = ymd(addDays(mon, s.day)); });
+      out.sort((a, b) => a.day - b.day);
+      notes.push('Fractionné pas fait à sa date : je l’ai déplacé au ' + q.date.slice(8) + ', à la place d’un footing.');
+    }
+  }
+  out.forEach((s) => { s.key = s.date + ':' + s.kind; });
+  const km = out.reduce((s, x) => s + x.km, 0) + extrasKm;
+  if (km < state.goals.minKm - 0.5) notes.push('Il manque ' + Math.round(state.goals.minKm - km) + ' km pour ton minimum : ajoute un jour ou choisis une option plus longue.');
+  if (ctx.avg4 > 0 && km > ctx.avg4 * 1.15) notes.push('Semaine chargée : ' + Math.round(km) + ' km, soit +' + Math.round((km / ctx.avg4 - 1) * 100) + ' % par rapport à tes 4 dernières semaines. Si tu es fatiguée, prends l’option plus courte.');
+  if (pr.light) notes.push('Semaine plus légère (4e du bloc) : le corps assimile le travail des 3 semaines précédentes.');
+  return { sessions: out, km, notes, pr };
+}
+
+// ---------- Texte pour la montre ----------
+function durTxt(st) {
+  if (st.dist != null) return st.dist >= 1000 ? +(st.dist / 1000).toFixed(2) + 'km' : st.dist + 'mtr';
+  const m = Math.floor(st.secs / 60), s = Math.round(st.secs % 60);
+  return m && s ? m + 'm' + s : m ? m + 'm' : s + 's';
+}
+const pp = (sec) => fmtPace(sec) + '/km';
+function target(st, tol = 0.03) {
+  if (st.kind === 'hill') return '';
+  return ' ' + pp(st.pace * (1 - tol)) + '-' + pp(st.pace * (1 + tol)) + ' Pace';
+}
+
+// Syntaxe des entraînements intervals.icu (envoyés ensuite sur la montre Garmin).
+export function icuText(s) {
+  const out = [];
+  const steps = s.steps;
+  for (let i = 0; i < steps.length; i++) {
+    const st = steps[i];
+    if (st.kind === 'rec') continue;
+    const next = steps[i + 1];
+    if (st.reps && st.reps > 1) {
+      out.push('', st.t.replace(/^\d+ × /, '') + ' ' + st.reps + 'x');
+      out.push('- ' + durTxt(st) + target(st, st.kind === 'goal' ? 0.015 : 0.03));
+      if (next && next.kind === 'rec') out.push('- ' + durTxt(next) + ' ' + pp(next.pace * 0.95) + '-' + pp(next.pace * 1.25) + ' Pace');
+      else if (st.recSecs) out.push('- ' + st.recSecs + 's ' + pp(st.pace * 1.6) + '-' + pp(st.pace * 2.5) + ' Pace');
+      out.push('');
+    } else {
+      out.push((st.kind === 'warm' ? 'Échauffement' : st.kind === 'cool' ? 'Retour au calme' : st.t));
+      out.push('- ' + durTxt(st) + target(st, st.kind === 'goal' ? 0.015 : st.kind === 'tempo' ? 0.03 : 0.05));
+      out.push('');
+    }
+  }
+  return out.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+export function garminText(s) {
+  const lines = [s.title, ''];
+  for (const st of s.steps) {
+    const what = st.dist != null ? (st.dist >= 1000 ? (st.dist / 1000) + ' km' : st.dist + ' m') : fmtDur(st.secs);
+    const tg = st.kind === 'hill' ? 'effort fort' : st.pace ? fmtPace(st.pace * 0.97) + '–' + fmtPace(st.pace * 1.03) + ' /km' : '';
+    lines.push((st.reps ? 'Répéter ' + st.reps + ' fois : ' : '') + st.t + ' · ' + what + (tg ? ' · allure ' + tg : ''));
+  }
+  lines.push('', 'Dans Garmin Connect : Entraînement > Exercices > Créer > Course, ajoute ces étapes, puis Envoyer vers l’appareil.');
+  return lines.join('\n');
+}

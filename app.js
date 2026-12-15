@@ -1,0 +1,479 @@
+import * as D from './data.js';
+import * as C from './coach.js';
+import * as I from './intervals.js';
+
+const $view = document.getElementById('view');
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const st = () => D.get();
+let ui = {}; // état d'écran éphémère
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('on');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 3200);
+}
+
+// ---------- calculs partagés ----------
+function currentP() {
+  const e = D.est10k();
+  return isFinite(e) ? e : st().goals.pace10 + 30;
+}
+function weekCfg(mon) {
+  const k = D.ymd(mon), w = st().plan.weeks;
+  if (w[k]) return w[k];
+  const prev = Object.keys(w).filter((x) => x < k).sort().pop();
+  return { days: prev ? w[prev].days.slice() : [0, 1, 2, 3, 4, 5, 6].map((i) => [2, 5, 0].includes(D.wd(i))), quality: 0, long: 0, validated: false };
+}
+function extrasKm(mon) {
+  const a = D.ymd(mon), b = D.ymd(D.addDays(mon, 7));
+  return st().extras.filter((e) => e.date >= a && e.date < b).reduce((s, e) => s + (e.km || 0), 0);
+}
+function ensureStart() {
+  if (!st().plan.start) D.update((s) => { s.plan.start = D.ymd(D.monday()); });
+}
+function ctx() {
+  const runs = D.cleanRuns();
+  return { P: currentP(), pain: D.recentPain(), fatigue: D.recentFatigue(), longest30: D.longest30(runs), avg4: D.avg4(runs), doneDates: new Set(runs.map((r) => r.start.slice(0, 10))), today: D.ymd(new Date()) };
+}
+function week(mon = D.monday(), cfg) {
+  ensureStart();
+  return C.buildWeek(st(), mon, cfg || weekCfg(mon), ctx(), extrasKm(mon));
+}
+const kindColor = (s) => C.COLORS[s.kind === 'quality' ? (s.type >= 4 ? 'goal' : 'work') : s.kind];
+function shapeBars(s) {
+  const bars = [];
+  for (const x of s.steps) {
+    const n = Math.min(x.reps || 1, 16);
+    const h = x.kind === 'rec' ? 30 : x.kind === 'warm' || x.kind === 'cool' || x.kind === 'easy' || x.kind === 'long' ? 45 : 100;
+    const w = x.kind === 'warm' || x.kind === 'cool' ? 3 : x.kind === 'easy' || x.kind === 'long' ? 12 : 1;
+    for (let i = 0; i < n; i++) bars.push({ h, w, c: C.COLORS[x.kind] || '#ccc' });
+  }
+  // entrelace travail / récup pour les fractionnés
+  const work = s.steps.find((x) => x.reps && x.kind !== 'rec'), rec = s.steps.find((x) => x.kind === 'rec');
+  if (work && rec) {
+    const out = [{ h: 45, w: 3, c: C.COLORS.warm }];
+    const n = Math.min(work.reps, 16);
+    for (let i = 0; i < n; i++) { out.push({ h: 100, w: 1, c: C.COLORS[work.kind] }); if (i < n - 1) out.push({ h: 30, w: 1, c: C.COLORS.rec }); }
+    out.push({ h: 45, w: 3, c: C.COLORS.cool });
+    return out;
+  }
+  return bars;
+}
+const shapeHtml = (s) => '<div class="shape">' + shapeBars(s).map((b) => `<div style="flex:${b.w};height:${b.h}%;background:${b.c}"></div>`).join('') + '</div>';
+const tagClass = (s) => s.kind === 'quality' ? 'pill hard' : s.kind === 'long' ? 'pill lake' : 'pill';
+const sentMark = (s) => st().sent[s.key] ? ' ⌚' : '';
+
+// ---------- écrans ----------
+function viewSemaine() {
+  const mon = D.monday(), today = D.ymd(new Date());
+  const wk = week(mon), runs = D.cleanRuns();
+  const kmDone = D.weekKm(mon, runs) / 1000;
+  const dayHtml = [0, 1, 2, 3, 4, 5, 6].map((i) => { const l = D.dayL(i);
+    const d = D.addDays(mon, i), k = D.ymd(d);
+    const s = wk.sessions.find((x) => x.day === i);
+    const done = D.runsOn(k, runs).length;
+    return `<div class="day ${k === today ? 'today' : ''}"><span>${l}</span><b>${d.getDate()}</b><span class="dot" style="background:${done ? '#F2F5EF' : s ? kindColor(s) : 'transparent'};${done ? 'outline:2px solid #7BC6A4' : ''}"></span></div>`;
+  }).join('');
+  const todayS = wk.sessions.find((x) => x.date === today);
+  const next = wk.sessions.filter((x) => x.date > today);
+  const past = wk.sessions.filter((x) => x.date < today);
+  const extras = st().extras.filter((e) => e.date >= D.ymd(mon) && e.date < D.ymd(D.addDays(mon, 7)));
+  const card = (s) => {
+    const done = D.runsOn(s.date, runs)[0];
+    return `<a class="card" href="#seance/${s.key}">
+      <div class="between"><span class="${tagClass(s)}">${esc(s.tag)}</span><span class="muted small">${D.fmtDur(s.secs)} · ${D.fmtKm(s.km * 1000)} km</span></div>
+      <div class="big">${esc(s.title)}</div>${shapeHtml(s)}
+      <div class="between small"><span class="muted">${done ? 'Fait : ' + D.fmtKm(done.distC) + ' km à ' + D.fmtPace(done.moving / done.distC * 1000) + '/km' : esc(s.why)}</span><b style="color:var(--forest)">Voir ›</b></div></a>`;
+  };
+  const row = (s) => {
+    const done = D.runsOn(s.date, runs)[0];
+    return `<a class="sess ${done ? 'done' : ''}" href="#seance/${s.key}"><span class="when">${esc(D.dayN(s.day).slice(0, 3))} ${D.parseYmd(s.date).getDate()}</span><span class="bar" style="background:${kindColor(s)}"></span><span style="flex:1"><span class="t" style="display:block">${esc(s.title)}${done ? ' ✓' : sentMark(s)}</span><span class="d">${done ? D.fmtKm(done.distC) + ' km faits' : D.fmtKm(s.km * 1000) + ' km · ' + D.fmtPace(s.steps[0].pace) + '/km'}</span></span></a>`;
+  };
+  const exRow = (e) => `<div class="sess"><span class="when">${esc(D.dayNameOf(D.parseYmd(e.date)).slice(0, 3))} ${D.parseYmd(e.date).getDate()}</span><span class="bar" style="background:${C.COLORS.extra}"></span><span style="flex:1"><span class="t" style="display:block">${esc(e.type)}</span><span class="d">${e.km ? D.fmtKm(e.km * 1000) + ' km · ' : ''}ajoutée par toi</span></span><button class="x" data-act="del-extra" data-i="${st().extras.indexOf(e)}" aria-label="Supprimer cette séance">×</button></div>`;
+  const kmTot = kmDone;
+  return `<section class="hero">
+      <div class="between"><span class="sub">${esc(wk.pr.blockLabel)} · sem. ${wk.pr.lvl + 1}/4 · ${D.fmtKm(kmTot * 1000)} / ${st().goals.minKm} km</span><a class="pill lake" href="#plan">${st().goals.phase === 2 ? '20 km à ' + D.fmtPace(st().goals.pace20) : '10 km à ' + D.fmtPace(st().goals.pace10)} ›</a></div>
+      <h1>Ma semaine</h1><div class="week">${dayHtml}</div>
+    </section>
+    <section class="pad">
+      ${wk.notes.map((n) => `<div class="note warn">${esc(n)}</div>`).join('')}
+      ${!st().icu ? `<div class="note info">Relie intervals.icu dans l’onglet <a href="#donnees">Données</a> : tes courses Garmin arrivent seules et tes séances partent sur la montre.</div>` : ''}
+      <div class="label">Aujourd’hui · ${esc(D.dayLabel(new Date()))}</div>
+      ${todayS ? card(todayS) : `<div class="card"><span class="muted">Pas de séance prévue aujourd’hui. Repos ou renfo.</span></div>`}
+      ${D.runsOn(today, runs).length && !st().feedback['date:' + today] ? `<a class="btn" href="#ressenti/date:${today}">Noter mon ressenti</a>` : ''}
+      <div class="between" style="margin-top:4px"><span class="label">Le reste de la semaine</span><span class="row" style="gap:14px"><a href="#planifier" style="font-weight:700;color:var(--forest);padding:8px 0;text-decoration:none">Planifier</a><a href="#ajouter" style="font-weight:700;color:#C2410C;padding:8px 0;text-decoration:none">+ Ajouter</a></span></div>
+      ${next.map(row).join('')}${extras.map(exRow).join('')}
+      ${past.length ? `<div class="label">Plus tôt cette semaine</div>${past.map(row).join('')}` : ''}
+    </section>`;
+}
+
+function findSession(key) {
+  const date = key.split(':')[0];
+  const mon = D.monday(D.parseYmd(date));
+  return week(mon).sessions.find((s) => s.key === key);
+}
+
+function viewSeance(key) {
+  const s = findSession(key);
+  if (!s) return `<section class="top"><a class="back" href="#semaine">‹ Ma semaine</a><h1>Séance introuvable</h1></section>`;
+  const z = D.zones();
+  const done = D.runsOn(s.date, D.cleanRuns())[0];
+  const hrHint = s.kind === 'quality' ? `FC visée ${z[2].lo}–${z[3].hi} bpm` : `FC visée sous ${z[0].hi} bpm`;
+  return `<section class="hero"><a class="back" href="#semaine">‹ Ma semaine</a>
+      <span class="${tagClass(s)}">${esc(s.tag)} · ${esc(D.dayLabel(D.parseYmd(s.date)))}</span>
+      <h1>${esc(s.title)}</h1>
+      <div class="grid2" style="grid-template-columns:repeat(3,minmax(0,1fr))"><div><div class="big">${D.fmtKm(s.km * 1000)} km</div><div class="sub">distance</div></div><div><div class="big">${D.fmtDur(s.secs)}</div><div class="sub">durée</div></div><div><div class="big" style="font-size:18px">${esc(hrHint.replace('FC visée ', ''))}</div><div class="sub">FC visée</div></div></div>
+    </section>
+    <section class="pad">
+      <div class="label">Déroulé</div>
+      ${s.steps.map((x) => `<div class="step"><span class="bar" style="background:${C.COLORS[x.kind]}"></span><span style="flex:1"><span class="t" style="display:block;font-weight:600">${esc(x.t)}</span><span class="muted small">${esc(x.d)}</span></span><span class="p">${x.kind === 'hill' ? 'fort' : D.fmtPace(x.pace)}</span></div>`).join('')}
+      <div class="note">Pourquoi celle-ci : ${esc(s.why)} Si une douleur atteint 3/5, passe en trot et note-le.</div>
+      ${st().icu ? `<button class="btn" data-act="send-one" data-key="${esc(key)}">${st().sent[key] ? 'Renvoyer sur ma montre' : 'Envoyer sur ma montre'}</button>${st().sent[key] ? '<span class="muted small">Envoyée ✓ Elle apparaît dans Garmin Connect, puis sur la montre à la prochaine synchro (Entraînement > Exercices programmés).</span>' : ''}`
+        : `<button class="btn" data-act="copy-garmin" data-key="${esc(key)}">Copier pour Garmin Connect</button><span class="muted small">Relie intervals.icu (onglet Données) pour l’envoyer directement sur ta montre.</span>`}
+      <a class="btn ghost" href="#ressenti/${done ? 'act:' + esc(done.id) : esc(key)}">${done ? 'Noter mon ressenti' : 'J’ai terminé, noter mon ressenti'}</a>
+      <details><summary class="muted">Voir la séance en texte</summary><pre class="copy">${esc(st().icu ? C.icuText(s) : C.garminText(s))}</pre></details>
+    </section>`;
+}
+
+function viewRessenti(key) {
+  const isAct = key.startsWith('act:');
+  let act = isAct ? D.cleanRuns().find((a) => a.id === key.slice(4)) : null;
+  let date = act ? act.start.slice(0, 10) : key.replace(/^date:/, '').split(':')[0];
+  if (!act && key.startsWith('date:')) act = D.runsOn(date)[0] || null;
+  const fbKey = act ? 'act:' + act.id : key;
+  const f = ui.fb || (ui.fb = { ...(st().feedback[fbKey] || { fatigue: 2, pain: 0, effort: 3, note: '' }) });
+  const scale = (k, title, hint, hot) => `<div class="between"><b>${title}</b><span class="muted small">${hint}</span></div>
+      <div class="scale">${[0, 1, 2, 3, 4, 5].map((v) => `<button data-act="scale" data-k="${k}" data-v="${v}" class="${v >= hot ? 'hot' : ''}" aria-pressed="${f[k] === v}" aria-label="${title} ${v}">${v}</button>`).join('')}</div>`;
+  return `<section class="top"><a class="back" href="#semaine">‹ Retour</a><h1>Comment ça s’est passé ?</h1>
+      ${act ? `<div class="chips"><span class="pill">${D.fmtKm(act.distC)} km</span><span class="pill">${D.fmtPace(act.moving / act.distC * 1000)}/km</span>${act.avgHr ? `<span class="pill">FC moy. ${Math.round(act.avgHr)}</span>` : ''}</div>` : ''}</section>
+    <section class="pad">
+      ${!act ? `<div class="grid2"><label class="field">Distance (km)<input id="f-km" inputmode="decimal" value="${esc(f.km ?? '')}"></label><label class="field">Durée (min)<input id="f-min" inputmode="numeric" value="${esc(f.min ?? '')}"></label></div><span class="muted small">Pas de course trouvée ce jour-là : saisis-la ici, ou synchronise dans Données.</span>` : ''}
+      ${scale('fatigue', 'Fatigue', '0 = en forme · 5 = vidée', 4)}
+      ${scale('pain', 'Douleur', '0 = rien · 5 = forte', 3)}
+      ${scale('effort', 'Difficulté', '0 = facile · 5 = max', 5)}
+      <label class="field"><b style="color:var(--ink);font-size:16px">Une remarque ?</b><textarea id="f-note" rows="3" placeholder="Ex. dernière fraction difficile, un peu tendue au km 5">${esc(f.note || '')}</textarea></label>
+      ${f.pain >= 3 ? `<div class="note warn">Douleur à ${f.pain}/5 : la prochaine sortie longue sera raccourcie. Si la douleur est vive, irradie dans la jambe ou s’accompagne de fourmillements, arrête la course et consulte.</div>` : ''}
+      <button class="btn" data-act="save-fb" data-key="${esc(fbKey)}" data-date="${esc(date)}" data-manual="${act ? '' : '1'}" data-kind="${esc((key.match(/^\d{4}-\d\d-\d\d:(\w+)$/) || [])[1] || '')}">Enregistrer</button>
+    </section>`;
+}
+
+function viewPlanifier() {
+  const last = D.addDays(D.monday(), 6);
+  const target = ui.planMon || (ui.planMon = D.ymd(new Date()) === D.ymd(last) ? D.addDays(D.monday(), 7) : D.monday());
+  const cfg = ui.cfg || (ui.cfg = structuredClone(weekCfg(target)));
+  const wk = week(target, cfg);
+  const pct = Math.min(100, Math.round(wk.km / st().goals.minKm * 100));
+  const ok = wk.km >= st().goals.minKm - 0.5;
+  const qDay = wk.sessions.find((s) => s.kind === 'quality'), lDay = wk.sessions.find((s) => s.kind === 'long');
+  const opts = (list, field, cur) => list.map((o, i) => `<button class="opt" data-act="pick" data-f="${field}" data-v="${i}" aria-pressed="${cur === i}"><span class="radio"></span><span style="flex:1"><span class="t">${esc(o.title)}</span><span class="d">${D.fmtDur(o.secs)} · ${D.fmtKm(o.km * 1000)} km · ${esc(o.tag)}</span></span>${o.rec ? '<span class="pill lake">Conseillé</span>' : ''}</button>`).join('');
+  return `<section class="top"><a class="back" href="#semaine">‹ Ma semaine</a><h1>Planifier ma semaine</h1>
+      <span class="muted">Semaine du ${esc(D.shortDate(target).replace(/\.$/, ''))}. Touche les jours où tu peux courir.</span></section>
+    <section class="pad">
+      <div class="days">${[0, 1, 2, 3, 4, 5, 6].map((i) => `<button data-act="day" data-i="${i}" aria-pressed="${cfg.days[i]}"><span>${D.dayL(i)}</span><small>${D.addDays(target, i).getDate()}</small></button>`).join('')}</div>
+      <div class="card" style="flex-direction:row;align-items:center;padding:12px"><div class="gauge"><div style="width:${pct}%;background:${ok ? 'var(--forest)' : 'var(--btn)'}"></div></div><b class="small">${D.fmtKm(wk.km * 1000, 0)} km · minimum ${st().goals.minKm}</b></div>
+      ${wk.notes.map((n) => `<div class="note warn">${esc(n)}</div>`).join('')}
+      ${qDay ? `<div class="between"><b>Séance de qualité</b><span class="muted small">${esc(D.dayN(qDay.day))}</span></div>${opts(wk.pr.qual, 'quality', cfg.quality)}` : ''}
+      ${lDay ? `<div class="between"><b>Sortie longue</b><span class="muted small">${esc(D.dayN(lDay.day))}</span></div>${opts(wk.pr.longs, 'long', cfg.long)}` : ''}
+      <div class="label">Le reste : ${esc(wk.sessions.filter((s) => s.kind === 'easy').map((s) => D.dayN(s.day) + ' ' + D.fmtKm(s.km * 1000, 0) + ' km').join(', ') || 'aucun footing')}</div>
+      <button class="btn" data-act="save-plan">${st().icu ? 'Valider et envoyer sur ma montre' : 'Valider ma semaine'}</button>
+    </section>`;
+}
+
+function viewAjouter() {
+  const types = st().addTypes;
+  const f = ui.add || (ui.add = { type: types[0]?.name || '', date: D.ymd(new Date()), km: '' });
+  const t = types.find((x) => x.name === f.type);
+  return `<section class="top"><a class="back" href="#semaine">‹ Annuler</a><h1>Ajouter une séance</h1>
+      <div class="chips">${types.map((x, i) => `<span class="row" style="gap:0"><button data-act="add-type" data-v="${esc(x.name)}" aria-pressed="${f.type === x.name}">${esc(x.name)}</button>${ui.manage ? `<button class="x" data-act="del-type" data-i="${i}" aria-label="Supprimer le type ${esc(x.name)}">×</button>` : ''}</span>`).join('')}
+        <button data-act="manage" aria-pressed="${!!ui.manage}">${ui.manage ? 'Terminé' : 'Modifier'}</button></div>
+      ${ui.manage ? `<div class="row" style="gap:6px"><input id="nt-name" placeholder="Nouveau type (ex. Vélo)" style="flex:1;min-height:42px;border-radius:12px;border:1px solid #D9D8CF;padding:0 12px;font:inherit"><label class="small row" style="gap:4px"><input type="checkbox" id="nt-km" checked> km</label><button class="btn small" data-act="new-type" style="width:auto;padding:0 14px">Ajouter</button></div>` : ''}</section>
+    <section class="pad">
+      ${t ? `<div class="grid2"><label class="field">Date<input id="a-date" type="date" value="${esc(f.date)}"></label>
+      ${t.km ? `<label class="field">Distance (km)<input id="a-km" inputmode="decimal" placeholder="2,5" value="${esc(f.km)}"></label>` : '<span></span>'}</div>
+      <div class="note info"><b>C’est du bonus.</b> ${t.km ? 'Les km comptent dans ton volume de la semaine, mais ne remplacent aucune séance du coach.' : 'Notée pour mémoire, sans km.'}</div>
+      <button class="btn" data-act="save-add">Enregistrer la séance</button>` : '<div class="note info">Crée un type de séance avec « Modifier ».</div>'}
+    </section>`;
+}
+
+function viewObjectifs() {
+  const g = st().goals;
+  const stp = (k, label, sub, v, d) => `<div class="card" style="flex-direction:row;align-items:center"><span style="flex:1"><b style="display:block">${label}</b><span class="muted small">${sub}</span></span><span class="stepper"><button data-act="goal" data-k="${k}" data-d="${-d}" aria-label="Diminuer">−</button><b>${v}</b><button data-act="goal" data-k="${k}" data-d="${d}" aria-label="Augmenter">+</button></span></div>`;
+  const P = D.est10k();
+  return `<section class="top"><a class="back" href="#semaine">‹ Ma semaine</a><h1>Mes objectifs</h1><span class="muted">Modifiables à tout moment : le plan s’adapte.</span></section>
+    <section class="pad">
+      <div class="label">Mon but</div>
+      <div class="hero" style="border-radius:18px;padding:16px">
+        <div class="between"><b>Allure sur 10 km</b><span class="sub">d’abord</span></div>
+        <div class="stepper" style="justify-content:space-between"><button data-act="goal" data-k="pace10" data-d="5" aria-label="Plus lent">−</button><span class="huge" style="font-size:40px">${D.fmtPace(g.pace10)}/km</span><button data-act="goal" data-k="pace10" data-d="-5" aria-label="Plus rapide">+</button></div>
+        <span class="sub">Aujourd’hui ${isFinite(P) ? D.fmtPace(P) + '/km' : 'à calculer'} · pas de date imposée</span>
+        <div class="between"><b>Allure sur 20 km</b><span class="sub">ensuite</span></div>
+        <div class="stepper" style="justify-content:space-between"><button data-act="goal" data-k="pace20" data-d="5" aria-label="Plus lent">−</button><span class="huge" style="font-size:32px">${D.fmtPace(g.pace20)}/km</span><button data-act="goal" data-k="pace20" data-d="-5" aria-label="Plus rapide">+</button></div>
+      </div>
+      <div class="card"><b>Distance visée en ce moment</b><div class="chips"><button data-act="phase" data-v="1" aria-pressed="${(g.phase || 1) === 1}">10 km</button><button data-act="phase" data-v="2" aria-pressed="${g.phase === 2}">20 km</button></div><span class="muted small">On passe au 20 km quand le 10 km à ${D.fmtPace(g.pace10)}/km est acquis (prédiction ou test réussi).</span></div>
+      <div class="label">Mes minimums</div>
+      ${stp('minKm', 'Volume par semaine', 'Minimum que je me fixe', g.minKm + ' km', 2)}
+      ${stp('longKm', 'Sortie longue max', 'Garder ma capacité', g.longKm + ' km', 1)}
+      ${stp('runsPerWeek', 'Sorties par semaine', 'Hors tapis chez le kiné', g.runsPerWeek, 1)}
+      ${stp('age', 'Âge', 'Pour estimer la FC si besoin', g.age + ' ans', 1)}
+      <div class="card"><b>Ma semaine commence le</b><div class="chips"><button data-act="ws" data-v="0" aria-pressed="${(g.weekStart ?? 0) === 0}">Dimanche (comme Garmin)</button><button data-act="ws" data-v="1" aria-pressed="${g.weekStart === 1}">Lundi (comme Strava)</button></div></div>
+      <div class="muted small">Si tu passes sous un minimum, l’appli te le signale. Si la douleur monte, la sécurité passe avant le volume.</div>
+    </section>`;
+}
+
+function viewProgres() {
+  const runs = D.cleanRuns(), g = st().goals, mon = D.monday();
+  const pred = D.predictions(new Date(), runs, 60);
+  const dist = g.phase === 2 ? 20000 : 10000;
+  const weeks = [...Array(10)].map((_, i) => D.addDays(mon, -7 * (9 - i)));
+  const est = weeks.map((m) => { const p = D.predictions(D.addDays(m, 6), runs, 60); return p ? p.targets[dist].pace : NaN; });
+  const cur = pred ? pred.targets[dist].pace : NaN;
+  const first = est.find((x) => isFinite(x));
+  const gp = g.phase === 2 ? g.pace20 : g.pace10;
+  const eta = D.goalEta(gp, dist, pred);
+  const valid = est.filter(isFinite);
+  const maxS = Math.max(...valid, gp + 60), minS = Math.min(...valid, gp) - 10;
+  const kms = weeks.map((m) => D.weekKm(m, runs) / 1000);
+  const kmMax = Math.max(...kms, g.minKm) * 1.1;
+  const painW = weeks.map((m) => { const a = D.ymd(m), b = D.ymd(D.addDays(m, 7)); const v = Object.values(st().feedback).filter((f) => f.date >= a && f.date < b).map((f) => f.pain || 0); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; });
+  const names = { 5000: '5 km', 10000: '10 km', 20000: '20 km', 21097: 'Semi' };
+  const dd = (d) => esc(D.shortDate(D.parseYmd(d.start.slice(0, 10))));
+  return `<section class="hero">
+      <span class="sub">Allure prédite sur ${dist / 1000} km</span>
+      <div class="row" style="align-items:baseline"><span class="huge">${D.fmtPace(cur)}</span><span>/km</span>${isFinite(first) && isFinite(cur) && first - cur >= 1 ? `<span class="pill lake" style="margin-left:auto">−${Math.round(first - cur)} s en 10 sem.</span>` : ''}</div>
+      <span class="sub">${!eta ? 'Pas encore assez de courses.' : eta.reached ? 'Objectif ' + D.fmtPace(gp) + '/km atteint d’après tes courses : place au test !' : 'Objectif ' + D.fmtPace(gp) + '/km : encore ' + eta.gap.toFixed(1).replace('.', ',') + ' point' + (eta.gap >= 2 ? 's' : '') + ' de VDOT, soit environ ' + eta.wMin + ' à ' + eta.wMax + ' semaines à ce rythme.'}</span>
+    </section>
+    <section class="pad">
+      ${pred ? `<div class="card"><b>Prédictions</b>
+        <div class="pred">${D.TARGETS.map((D_) => { const t = pred.targets[D_]; return `<span>${names[D_]}</span><b>${D.fmtTime(t.cons)}</b><span class="muted">${D.fmtPace(t.pace)}/km</span>`; }).join('')}</div>
+        <span class="muted small">Moyenne de deux méthodes : VDOT de Daniels (ta meilleure course : ${D.fmtKm(pred.from.distC)} km le ${dd(pred.from)}) et formule de Riegel. Sur 60 jours, allures téléphone corrigées. Le 20 km et le semi supposent des sorties longues régulières.</span></div>` : '<div class="note info">Pas encore assez de courses : relie intervals.icu ou importe ton historique dans Données.</div>'}
+      <div class="card"><b>Allure ${dist / 1000} km prédite, semaine par semaine</b>
+        <div class="bars">${est.map((e, i) => `<div class="col"><span>${D.fmtPace(e)}</span><div style="height:${isFinite(e) ? Math.round(15 + (maxS - e) / (maxS - minS) * 85) : 0}%;background:${i === est.length - 1 ? 'var(--hard)' : 'var(--forest)'}"></div></div>`).join('')}</div>
+        <span class="muted small">Plus la barre est haute, plus tu es rapide.</span></div>
+      <div class="card"><b>Kilomètres par semaine</b>
+        <div class="bars" style="height:100px;position:relative">${kms.map((k) => `<div class="col"><span>${Math.round(k)}</span><div style="height:${Math.round(k / kmMax * 100)}%;background:${k >= g.minKm ? 'var(--lake)' : 'var(--lakelt)'}"></div></div>`).join('')}
+        <div style="position:absolute;left:0;right:0;bottom:${g.minKm / kmMax * 100}%;border-top:2px dashed var(--btn)"></div></div>
+        <span class="muted small">Ligne orange : ton minimum de ${g.minKm} km.</span></div>
+      <div class="grid2">
+        <div class="kpi"><b>${D.fmtKm(D.weekKm(mon, runs))} km</b><span>cette semaine</span></div>
+        <div class="kpi"><b>${D.longest30(runs).toFixed(1).replace('.', ',')} km</b><span>plus longue (30 j)</span></div>
+        <div class="kpi"><b>${pred ? pred.vdot.toFixed(1).replace('.', ',') : '–'}</b><span>VDOT (forme)</span></div>
+        <div class="kpi"><b>${eta && !eta.reached ? eta.need.toFixed(1).replace('.', ',') : '✓'}</b><span>VDOT visé</span></div>
+      </div>
+      <div class="card"><b>Douleur (moyenne par semaine)</b>
+        <div class="row" style="align-items:flex-end;height:40px;gap:6px">${painW.map((p) => `<div style="flex:1;height:${p == null ? 4 : 10 + p * 18}%;background:${p == null ? '#E2E1D8' : p >= 3 ? 'var(--hard)' : 'var(--easy)'};border-radius:4px"></div>`).join('')}</div></div>
+    </section>`;
+}
+
+function viewPlan() {
+  ensureStart();
+  const g = st().goals, phase = C.PHASES[g.phase || 1], mon = D.monday();
+  const wk = week(mon);
+  const w = wk.pr.w, cur = Math.floor(w / 4) % 4;
+  const pred = D.predictions(new Date(), D.cleanRuns(), 60);
+  const eta10 = D.goalEta(g.pace10, 10000, pred);
+  const blockStart = (i) => D.addDays(D.parseYmd(g.phase === 2 && st().plan.phase2Start ? st().plan.phase2Start : st().plan.start), (Math.floor(w / 16) * 16 + i * 4) * 7);
+  return `<section class="top"><h1>Mon plan</h1><span class="muted">${esc(phase.name)} : ${D.fmtPace(g.phase === 2 ? g.pace20 : g.pace10)}/km. Pas de date imposée, le plan avance par blocs de 4 semaines.</span></section>
+    <section class="pad">
+      <div class="label">Étape ${g.phase === 2 ? '2 sur 2 : 20 km' : '1 sur 2 : 10 km'}</div>
+      <div class="tl">${phase.labels.map((l, i) => `<div class="${i === cur ? 'on' : i < cur ? 'past' : ''}"><b>${esc(l)}</b><br>${esc(D.shortDate(blockStart(i)))}</div>`).join('')}</div>
+      <div class="card"><b>Cette semaine : ${esc(wk.pr.blockLabel)}, semaine ${wk.pr.lvl + 1}/4</b>
+        <span class="muted small">${wk.pr.light ? 'Semaine légère pour assimiler.' : 'Les 3 premières semaines montent en charge, la 4e est plus légère.'} Séance clé conseillée : ${esc(wk.pr.qual[0].title)}.</span>
+        <a class="btn ghost small" href="#planifier">Choisir mes séances</a></div>
+      ${g.phase === 2 ? '' : `<div class="card"><b>Ensuite : 20 km à ${D.fmtPace(g.pace20)}/km</b><span class="muted small">${eta10 && eta10.reached ? 'Ta forme le permet déjà : fais le test 10 km, puis passe à l’étape 2.' : eta10 ? 'Estimation : dans ' + eta10.wMin + ' à ' + eta10.wMax + ' semaines, quand le 10 km à l’allure objectif sera acquis.' : 'Quand le 10 km à l’allure objectif sera acquis.'}</span>
+        <button class="btn ghost small" data-act="phase" data-v="2">Passer à l’étape 20 km</button></div>`}
+      <div class="label">Les règles de ton coach</div>
+      <div class="card"><ul class="rules" style="padding-left:18px;margin:0">
+        <li><b>Une seule séance dure par semaine</b> en plus de la sortie longue, le reste en endurance (répartition 80/20, Seiler).</li>
+        <li><b>Sortie longue +10 % maximum</b> par rapport à ta plus longue des 30 derniers jours (Frandsen 2025, 5 205 coureurs).</li>
+        <li><b>4e semaine plus légère</b> dans chaque bloc.</li>
+        <li><b>Allures tirées de ta forme du jour</b>, pas de l’objectif : l’allure objectif arrive dans les séances quand tu en es proche.</li>
+        <li><b>Fatigue 4/5 deux fois de suite</b> : fractionné allégé de 30 %, même intensité.</li>
+        <li><b>Douleur 3/5</b> : sortie longue raccourcie. Douleur 4/5 ou répétée : plus de fractionné, footing seulement.</li>
+        <li><b>Fractionné raté</b> : déplacé sur un footing à venir, jamais collé à la sortie longue. Un footing raté n’est pas rattrapé.</li>
+        <li><b>Prédictions</b> : moyenne VDOT (Daniels) et Riegel, progrès réaliste de 0,12 à 0,25 point de VDOT par semaine.</li>
+      </ul><span class="muted small">Règles reprises des coachs open source OpenRun, strava-running-coach et Long Run Hybrid Coach.</span></div>
+    </section>`;
+}
+
+function viewDonnees() {
+  const s = st(), cal = D.calibration(), hr = D.hrMax(), z = D.zones();
+    const nRuns = D.cleanRuns().length;
+  return `<section class="top"><h1>Données et montre</h1></section>
+    <section class="pad">
+      <div class="card"><div class="between"><b>intervals.icu</b><span class="pill ${s.icu ? '' : 'hard'}">${s.icu ? 'Reliée' : 'Non reliée'}</span></div>
+        ${s.icu ? `<span class="muted small">${s.icu.name ? esc(s.icu.name) + ' · ' : ''}${nRuns} courses · dernière synchro ${s.lastSync ? esc(new Date(s.lastSync).toLocaleString('fr-FR')) : 'jamais'}</span>
+          <button class="btn" data-act="sync">Synchroniser maintenant</button>
+          <details><summary class="muted small">Pour que les séances arrivent sur la montre</summary><ol class="small" style="padding-left:18px">
+            <li>Sur intervals.icu : Settings > Connections > Garmin, coche « Upload planned workouts ».</li>
+            <li>Settings > Run > Threshold pace : mets <b>${D.fmtPace(C.paces(currentP(), s.goals.pace10, s.goals.pace20).seuil)}/km</b>. Sans ça, les allures n’arrivent pas sur la montre.</li>
+            <li>Sur la montre : Entraînement > Exercices, ou le calendrier du jour.</li></ol></details>
+          <button class="btn ghost small" data-act="disconnect">Délier</button>`
+        : `<ol class="small" style="padding-left:18px;margin:0">
+            <li>Crée un compte gratuit sur <b>intervals.icu</b> (avec Google, 30 secondes).</li>
+            <li>Settings > Connections : relie <b>Garmin Connect</b> et coche « Upload planned workouts ».</li>
+            <li>Settings > Developer Settings (tout en bas) : génère une <b>API key</b> et copie-la.</li></ol>
+          <label class="field">Clé API<input id="i-key" type="password" autocomplete="off" value="${esc(s.settings.icuKey)}"></label>
+          <details><summary class="muted small">Identifiant athlète (facultatif)</summary><label class="field">Athlete ID<input id="i-ath" value="${esc(s.settings.icuAthlete)}" placeholder="0"></label><span class="muted small">Laisse 0 : intervals.icu reconnaît ton compte grâce à la clé.</span></details>
+          <button class="btn" data-act="connect">Relier intervals.icu</button>
+          <span class="muted small">La clé reste dans ce téléphone. Seules les courses faites avec la montre arrivent : celles du téléphone via Strava ne passent pas.</span>`}
+      </div>
+      <div class="card"><b>Mon historique</b><span class="muted small">${D.runs().filter((a) => !a.id.startsWith('icu:')).length} courses importées de ton export Strava.</span>
+        <label class="btn ghost small" style="cursor:pointer">Importer un historique<input type="file" accept="application/json" id="imp-hist" hidden></label></div>
+      <div class="hero" style="border-radius:18px;padding:16px"><b>Calibrage téléphone → Garmin</b>
+        <div class="row" style="align-items:baseline"><span class="huge" style="font-size:36px;white-space:nowrap">${cal.n ? Math.abs((cal.factor - 1) * 100).toFixed(1).replace('.', ',') + ' %' : '–'}</span><span class="sub">${cal.n ? (cal.factor >= 1 ? 'plus rapide sur le téléphone que sur la Garmin' : 'plus lent sur le téléphone que sur la Garmin') : ''}</span></div>
+        <span class="sub">${cal.n ? `Calculé sur ${cal.n} courses enregistrées à la fois au téléphone et à la Forerunner. Appliqué aux courses faites uniquement au téléphone.` : 'Il faut des courses enregistrées à la fois au téléphone et à la montre.'}</span>
+        ${cal.pairs.slice(-3).reverse().map((p) => `<div class="between small" style="background:rgba(255,255,255,.08);padding:8px 10px;border-radius:10px"><span>${esc(D.shortDate(D.parseYmd(p.garmin.start.slice(0, 10))))}</span><span>Tél. ${D.fmtPace(p.phone.moving / p.phone.distance * 1000)} · Garmin ${D.fmtPace(p.garmin.moving / p.garmin.distance * 1000)}</span></div>`).join('')}
+      </div>
+      <div class="card"><b>Mes repères</b>
+        <div class="list-row"><span class="muted">FC max</span><b>${hr.value} bpm (${esc(hr.method)})</b></div>
+        ${z.map((x) => `<div class="list-row"><span class="muted">${x.z}</span><b>${x.lo}–${x.hi} bpm</b></div>`).join('')}
+        <span class="muted small">FC au poignet : à prendre comme un repère, pas au battement près.</span></div>
+      <div class="card"><b>Sauvegarde</b><span class="muted small">Tes données vivent dans ce téléphone. Fais une sauvegarde de temps en temps.</span>
+        <div class="grid2"><button class="btn ghost small" data-act="export">Exporter</button><label class="btn ghost small" style="cursor:pointer">Importer<input type="file" accept="application/json" id="imp" hidden></label></div>
+        <button class="btn ghost small" data-act="reset" style="border-color:var(--warnink);color:var(--warnink)">Tout effacer</button></div>
+    </section>`;
+}
+
+// ---------- routeur ----------
+const routes = { plan: viewPlan, semaine: viewSemaine, seance: viewSeance, ressenti: viewRessenti, planifier: viewPlanifier, ajouter: viewAjouter, objectifs: viewObjectifs, progres: viewProgres, donnees: viewDonnees };
+let lastRoute = '';
+function render() {
+  const h = decodeURIComponent(location.hash.slice(1)) || 'semaine';
+  const [name, ...rest] = h.split('/');
+  const arg = rest.join('/');
+  if (h !== lastRoute) { ui = {}; lastRoute = h; window.scrollTo(0, 0); }
+  const fn = routes[name] || viewSemaine;
+  try { $view.innerHTML = fn(arg); } catch (e) { console.error(e); $view.innerHTML = `<section class="pad"><div class="note warn">Oups, un écran a planté : ${esc(e.message)}</div><a class="btn" href="#semaine">Retour</a></section>`; }
+  const tab = ['progres', 'donnees', 'plan'].includes(name) ? name : 'semaine';
+  document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
+}
+window.addEventListener('hashchange', render);
+
+// ---------- actions ----------
+$view.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  const act = b.dataset.act;
+  if (act === 'scale') { ui.fb.note = document.getElementById('f-note')?.value ?? ui.fb.note; keepManual(); ui.fb[b.dataset.k] = Number(b.dataset.v); render(); }
+  if (act === 'save-fb') {
+    ui.fb.note = document.getElementById('f-note')?.value || '';
+    keepManual();
+    const date = b.dataset.date, key = b.dataset.key;
+    D.update((s) => {
+      s.feedback[key] = { ...ui.fb, date, kind: b.dataset.kind || null };
+      if (b.dataset.manual && ui.fb.km) {
+        s.extras = s.extras.filter((x) => x.fbKey !== key);
+        s.extras.push({ fbKey: key, date, type: 'Course saisie', km: D.num(ui.fb.km), min: D.num(ui.fb.min) || null });
+      }
+    });
+    toast('Ressenti enregistré'); location.hash = '#semaine';
+  }
+  if (act === 'copy-garmin') {
+    const s = findSession(b.dataset.key);
+    try { await navigator.clipboard.writeText(C.garminText(s)); toast('Copié : colle-le dans tes notes, puis recrée-le dans Garmin Connect'); } catch { toast('Copie impossible : ouvre « Voir le texte à recopier »'); }
+  }
+  if (act === 'day') { ui.cfg.days[Number(b.dataset.i)] = !ui.cfg.days[Number(b.dataset.i)]; render(); }
+  if (act === 'pick') { ui.cfg[b.dataset.f] = Number(b.dataset.v); render(); }
+  if (act === 'save-plan') {
+    const mon = ui.planMon, k = D.ymd(mon), cfg = { ...ui.cfg, validated: true };
+    D.update((s) => { s.plan.weeks[k] = cfg; });
+    if (st().icu) {
+      b.disabled = true; b.textContent = 'Envoi vers la montre…';
+      try {
+        const today = D.ymd(new Date());
+        const sess = week(mon, cfg).sessions.filter((x) => x.date >= today);
+        const end = D.ymd(D.addDays(mon, 7));
+        const stale = Object.entries(st().sent).filter(([key, v]) => v.date >= today && v.date >= k && v.date < end && !sess.some((x) => x.key === key)).map(([key]) => key);
+        await I.deleteSessions(stale);
+        if (sess.length) await I.pushSessions(sess, C.icuText);
+        toast('Semaine validée et envoyée : ' + sess.length + ' séance(s)');
+      } catch (err) { toast('Semaine validée, mais envoi impossible : ' + err.message); }
+    } else toast('Semaine validée');
+    location.hash = '#semaine';
+  }
+  if (act === 'send-one') {
+    const s = findSession(b.dataset.key);
+    b.disabled = true; b.textContent = 'Envoi…';
+    try { await I.pushSessions([s], C.icuText); toast('Séance envoyée vers ta montre'); } catch (err) { toast(err.message); }
+    render();
+  }
+  if (act === 'del-extra') { const i = Number(b.dataset.i); D.update((s) => { s.extras.splice(i, 1); }); toast('Séance supprimée'); render(); }
+  if (act === 'manage') { ui.manage = !ui.manage; render(); }
+  if (act === 'del-type') { const i = Number(b.dataset.i); D.update((s) => { s.addTypes.splice(i, 1); }); if (!st().addTypes.some((t) => t.name === ui.add.type)) ui.add.type = st().addTypes[0]?.name || ''; render(); }
+  if (act === 'new-type') {
+    const name = document.getElementById('nt-name').value.trim(), km = document.getElementById('nt-km').checked;
+    if (!name || st().addTypes.some((t) => t.name.toLowerCase() === name.toLowerCase())) { toast(name ? 'Ce type existe déjà' : 'Donne un nom au type'); return; }
+    D.update((s) => { s.addTypes.push({ name, km }); }); ui.add.type = name; render();
+  }
+  if (act === 'phase') {
+    const v = Number(b.dataset.v);
+    if (v !== (st().goals.phase || 1)) D.update((s) => { s.goals.phase = v; if (v === 2) s.plan.phase2Start = D.ymd(D.monday()); s.plan.weeks = {}; });
+    toast(v === 2 ? 'Étape 20 km lancée' : 'Retour à l’étape 10 km'); render();
+  }
+  if (act === 'add-type') { ui.add.km = document.getElementById('a-km')?.value ?? ui.add.km; ui.add.date = document.getElementById('a-date')?.value || ui.add.date; ui.add.type = b.dataset.v; render(); }
+  if (act === 'save-add') {
+    const date = document.getElementById('a-date').value || D.ymd(new Date());
+    const km = D.num(document.getElementById('a-km')?.value || '') || 0;
+    D.update((s) => { s.extras.push({ date, type: ui.add.type, km }); });
+    toast('Séance ajoutée'); location.hash = '#semaine';
+  }
+  if (act === 'goal') {
+    const k = b.dataset.k, d = Number(b.dataset.d);
+    const lim = { pace10: [240, 540], pace20: [240, 560], minKm: [10, 80], longKm: [8, 30], runsPerWeek: [2, 6], age: [14, 90] }[k];
+    D.update((s) => { s.goals[k] = Math.max(lim[0], Math.min(lim[1], s.goals[k] + d)); });
+    render();
+  }
+  if (act === 'ws') {
+    const v = Number(b.dataset.v);
+    if (v !== (st().goals.weekStart ?? 0)) D.update((s) => { s.goals.weekStart = v; s.plan.weeks = {}; s.plan.start = null; });
+    render();
+  }
+  if (act === 'connect') {
+    const key = document.getElementById('i-key').value.trim(), ath = document.getElementById('i-ath')?.value.trim() || '0';
+    if (key.length < 10) { toast('Colle la clé API copiée sur intervals.icu'); return; }
+    b.disabled = true; b.textContent = 'Vérification…';
+    try { await I.connect(key, ath); toast('intervals.icu reliée, import de tes courses…'); await doSync(null); }
+    catch (err) { toast(err.message); render(); }
+  }
+  if (act === 'sync') await doSync(b);
+  if (act === 'disconnect') { I.disconnect(); render(); }
+  if (act === 'export') {
+    const blob = new Blob([JSON.stringify(st())], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'coach-course-' + D.ymd(new Date()) + '.json'; a.click();
+  }
+  if (act === 'reset') {
+    if (b.dataset.sure) { D.reset(); toast('Tout est effacé'); render(); }
+    else { b.dataset.sure = '1'; b.textContent = 'Touche encore pour confirmer'; }
+  }
+});
+$view.addEventListener('change', async (e) => {
+  if (e.target.id === 'imp-hist' && e.target.files[0]) {
+    try { const obj = JSON.parse(await e.target.files[0].text()); const list = Array.isArray(obj) ? obj : obj.activities; if (!Array.isArray(list)) throw new Error(); const n = D.mergeActivities(list); toast(n + ' course(s) ajoutée(s)'); render(); }
+    catch { toast('Fichier non reconnu'); }
+  }
+  if (e.target.id === 'imp' && e.target.files[0]) {
+    try { const obj = JSON.parse(await e.target.files[0].text()); if (!obj.goals) throw new Error(); D.replaceAll(obj); toast('Sauvegarde importée'); render(); }
+    catch { toast('Fichier non reconnu'); }
+  }
+});
+function keepManual() {
+  const km = document.getElementById('f-km'), mn = document.getElementById('f-min');
+  if (km) ui.fb.km = km.value; if (mn) ui.fb.min = mn.value;
+}
+
+async function doSync(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Synchronisation…'; }
+  try {
+    const r = await I.sync();
+    toast((r.added ? r.added + ' nouvelle(s) course(s)' : 'Déjà à jour') + (r.skipped ? ' · ' + r.skipped + ' venue(s) de Strava ignorée(s)' : ''));
+  } catch (err) { toast(err.message); }
+  render();
+}
+
+// ---------- démarrage ----------
+(function start() {
+  render();
+  if (st().icu && (!st().lastSync || Date.now() - Date.parse(st().lastSync) > 3 * 3600e3)) doSync(null);
+})();
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

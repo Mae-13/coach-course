@@ -1,0 +1,283 @@
+// Stockage local et analyses (calibrage, FC, allure 10 km, volume).
+const KEY = 'coach-course.v1';
+
+const DEFAULT = {
+  settings: { icuKey: '', icuAthlete: '0' },
+  icu: null, // { name } une fois la connexion vérifiée
+  lastSync: null,
+  activities: [],
+  goals: { pace10: 355, pace20: 360, minKm: 30, longKm: 20, runsPerWeek: 3, age: 30, weekStart: 0, phase: 1 },
+  plan: { start: null, phase2Start: null, weeks: {} },
+  sent: {}, // clé de séance -> { date, at } envoyée sur intervals.icu
+  addTypes: [{ name: 'Tapis chez le kiné', km: true }, { name: 'Course sans montre', km: true }, { name: 'Renfo', km: false }],
+  feedback: {},
+  extras: [],
+};
+
+let state = load();
+
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return structuredClone(DEFAULT);
+    const s = JSON.parse(raw);
+    return { ...structuredClone(DEFAULT), ...s, goals: { ...DEFAULT.goals, ...(s.goals || {}) }, settings: { ...DEFAULT.settings, ...(s.settings || {}) }, plan: { ...DEFAULT.plan, ...(s.plan || {}) }, addTypes: (s.addTypes || DEFAULT.addTypes).filter((t) => t.name !== 'Yoga') };
+  } catch (e) {
+    return structuredClone(DEFAULT);
+  }
+}
+
+export function get() { return state; }
+export function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { console.warn('save failed', e); }
+}
+export function update(fn) { fn(state); save(); }
+export function replaceAll(obj) { localStorage.setItem(KEY, JSON.stringify(obj)); state = load(); save(); }
+// Ajoute un historique (fichier préparé à partir de l'export Strava) sans toucher au reste.
+export function mergeActivities(list) {
+  const known = new Set(state.activities.map((a) => a.id));
+  let n = 0;
+  for (const a of list) if (a && a.id && !known.has(a.id)) { state.activities.push(a); known.add(a.id); n++; }
+  save();
+  return n;
+}
+export function reset() { state = structuredClone(DEFAULT); save(); }
+
+// ---------- dates ----------
+export function ymd(d) {
+  const x = new Date(d);
+  return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
+}
+export function parseYmd(s) { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); }
+// Début de semaine : dimanche (0, comme Garmin) ou lundi (1, comme Strava), au choix.
+export function monday(d = new Date()) {
+  const x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const ws = state.goals.weekStart ?? 0;
+  x.setDate(x.getDate() - ((x.getDay() - ws + 7) % 7));
+  return x;
+}
+export function addDays(d, n) { const x = new Date(d); x.setDate(x.getDate() + n); return x; }
+const L_BY_JS = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
+const N_BY_JS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+// Jour de la semaine (getDay) de la position i (0 = premier jour de la semaine).
+export function wd(i) { return ((state.goals.weekStart ?? 0) + i) % 7; }
+export function dayL(i) { return L_BY_JS[wd(i)]; }
+export function dayN(i) { return N_BY_JS[wd(i)]; }
+const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+export function dayLabel(d) { return N_BY_JS[d.getDay()] + ' ' + d.getDate(); }
+export function dayNameOf(d) { return N_BY_JS[d.getDay()]; }
+export function shortDate(d) { return d.getDate() + ' ' + MONTHS[d.getMonth()]; }
+
+// ---------- formats ----------
+export function fmtPace(sec) {
+  if (!isFinite(sec) || sec <= 0) return '–';
+  const s = Math.round(sec);
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+export function fmtKm(m, dec = 1) { return (m / 1000).toFixed(dec).replace('.', ','); }
+export function fmtDur(sec) {
+  const s = Math.round(sec), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  if (h) return h + ' h ' + String(m).padStart(2, '0');
+  return m + ' min' + (r && m < 10 ? ' ' + r + ' s' : '');
+}
+export function fmtTime(sec) {
+  const s = Math.round(sec), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(r).padStart(2, '0');
+}
+export function parsePace(str) {
+  const m = String(str).trim().match(/^(\d{1,2})[:'h,.](\d{1,2})$/);
+  return m ? Number(m[1]) * 60 + Number(m[2]) : NaN;
+}
+export function num(str) { return Number(String(str).replace(',', '.').replace(/[^\d.]/g, '')); }
+
+// ---------- activités ----------
+const RUN_TYPES = new Set(['Run', 'TrailRun', 'VirtualRun']);
+
+export function fromStrava(a) {
+  const ext = String(a.external_id || '').toLowerCase();
+  const device = ext.startsWith('garmin') ? 'garmin' : (a.manual ? 'manual' : 'phone');
+  return {
+    id: String(a.id), name: a.name, type: a.sport_type || a.type,
+    start: a.start_date_local ? a.start_date_local.replace('Z', '') : a.start_date,
+    startUtc: a.start_date,
+    distance: a.distance || 0, moving: a.moving_time || 0, elapsed: a.elapsed_time || 0,
+    avgHr: a.average_heartrate || null, maxHr: a.max_heartrate || null,
+    elev: a.total_elevation_gain || 0, trainer: !!a.trainer, device,
+  };
+}
+
+// Activité intervals.icu -> même format. Les activités venues de Strava arrivent vides
+// (Strava interdit leur partage) : on les ignore.
+export function fromIcu(a) {
+  if (!a || !a.distance || !a.moving_time) return null;
+  const src = String(a.source || '').toUpperCase();
+  return {
+    id: 'icu:' + a.id, name: a.name || 'Course', type: a.type,
+    start: String(a.start_date_local || '').replace('Z', ''), startUtc: a.start_date || a.start_date_local,
+    distance: a.distance, moving: a.moving_time, elapsed: a.elapsed_time || a.moving_time,
+    avgHr: a.average_heartrate || null, maxHr: a.max_heartrate || null,
+    elev: a.total_elevation_gain || 0, trainer: !!a.trainer, device: src === 'STRAVA' ? 'phone' : 'garmin',
+  };
+}
+
+export function runs() {
+  const list = state.activities.filter((a) => RUN_TYPES.has(a.type) && a.distance > 300 && a.moving > 60)
+    .sort((a, b) => (a.startUtc < b.startUtc ? -1 : 1));
+  // Une même course Garmin peut arriver deux fois (export Strava + intervals.icu) : on garde la plus récente source.
+  const out = [];
+  for (const a of list) {
+    const dup = out.findIndex((b) => b.device === a.device && Math.abs(Date.parse(b.startUtc) - Date.parse(a.startUtc)) < 180e3 && Math.abs(b.distance - a.distance) < 0.05 * a.distance);
+    if (dup < 0) out.push(a); else if (a.id.startsWith('icu:')) out[dup] = a;
+  }
+  return out;
+}
+
+// Pour chaque course téléphone, les enregistrements Garmin qui ont démarré pendant
+// (ou jusqu'à 15 min avant) : une même sortie peut être coupée en plusieurs fichiers Garmin.
+export function groups() {
+  const all = runs();
+  const g = all.filter((a) => a.device === 'garmin');
+  const out = [];
+  for (const pa of all.filter((a) => a.device === 'phone')) {
+    const t0 = Date.parse(pa.startUtc), t1 = t0 + pa.elapsed * 1000;
+    const gs = g.filter((ga) => { const t = Date.parse(ga.startUtc); return t >= t0 - 15 * 60e3 && t <= t1; });
+    if (gs.length) out.push({ phone: pa, garmin: gs });
+  }
+  return out;
+}
+
+function median(xs) {
+  if (!xs.length) return NaN;
+  const s = xs.slice().sort((a, b) => a - b), m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+// Doublons « propres » : une seule Garmin, distances cohérentes.
+export function pairs() {
+  return groups().filter((x) => x.garmin.length === 1).map((x) => ({ phone: x.phone, garmin: x.garmin[0] }))
+    .filter((x) => { const r = x.phone.distance / x.garmin.distance; return r > 0.9 && r < 1.25 && x.garmin.moving > 0 && x.phone.moving > 0; });
+}
+
+// Facteur > 1 : le téléphone mesure plus vite que la Garmin.
+export function calibration() {
+  const ps = pairs();
+  const ratios = ps.map((x) => (x.phone.distance / x.phone.moving) / (x.garmin.distance / x.garmin.moving));
+  const f = median(ratios);
+  return { factor: isFinite(f) ? f : 1, n: ratios.length, pairs: ps };
+}
+
+// Courses dédoublonnées, allures téléphone corrigées.
+// Si la Garmin a enregistré l'essentiel de la sortie, on garde la Garmin ; sinon le téléphone corrigé.
+export function cleanRuns() {
+  const { factor } = calibration();
+  const drop = new Set(), suspect = new Set();
+  for (const x of groups()) {
+    const gDist = x.garmin.reduce((s, a) => s + a.distance, 0);
+    if (gDist >= 0.85 * x.phone.distance / factor) {
+      drop.add(x.phone.id);
+      // Garmin nettement plus longue que le téléphone corrigé : distance douteuse.
+      if (gDist > 1.05 * x.phone.distance / factor) x.garmin.forEach((a) => suspect.add(a.id));
+    } else x.garmin.forEach((a) => drop.add(a.id));
+  }
+  return runs().filter((a) => !drop.has(a.id)).map((a) => {
+    const corr = a.device === 'phone' ? factor : 1;
+    return { ...a, distC: a.distance / corr, speed: a.distance / corr / a.moving, suspect: suspect.has(a.id) || a.elapsed > 2 * a.moving + 600 };
+  }).sort((a, b) => a.start < b.start ? -1 : 1);
+}
+
+export function hrMax() {
+  const vals = runs().map((a) => a.maxHr).filter((v) => v && v > 120 && v < 225).sort((a, b) => a - b);
+  const tanaka = Math.round(208 - 0.7 * state.goals.age);
+  if (vals.length < 5) return { value: tanaka, method: 'formule (âge)' };
+  const p95 = vals[Math.min(vals.length - 1, Math.floor(vals.length * 0.95))];
+  return p95 > tanaka ? { value: p95, method: 'tes courses' } : { value: tanaka, method: 'formule (âge)' };
+}
+
+export function zones() {
+  const m = hrMax().value;
+  return [[0.6, 0.7], [0.7, 0.8], [0.8, 0.9], [0.9, 1]].map(([a, b], i) => ({ z: 'Z' + (i + 2), lo: Math.round(m * a), hi: Math.round(m * b) }));
+}
+
+// ---------- Prédictions (Daniels VDOT + Riegel, consensus = moyenne) ----------
+export function vdot(dist, secs) {
+  const t = secs / 60, v = dist / t;
+  const vo2 = -4.6 + 0.182258 * v + 0.000104 * v * v;
+  const pct = 0.8 + 0.1894393 * Math.exp(-0.012778 * t) + 0.2989558 * Math.exp(-0.1932605 * t);
+  return vo2 / pct;
+}
+export function timeForVdot(V, dist) {
+  let lo = dist / 500 * 60, hi = dist / 40 * 60;
+  for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (vdot(dist, mid) > V) lo = mid; else hi = mid; }
+  return (lo + hi) / 2;
+}
+export const TARGETS = [5000, 10000, 20000, 21097];
+// Meilleurs efforts (sorties entières, distances corrigées) sur une fenêtre de jours.
+export function predictions(endDate = new Date(), list = cleanRuns(), days = 60) {
+  const end = endDate.getTime(), start = end - days * 864e5;
+  // Écarte les efforts invraisemblables (GPS fou) : VDOT > 6 % au-dessus de la médiane de tes 5 meilleurs.
+  const all = list.filter((a) => a.distC >= 1600 && !a.trainer && !a.suspect).map((a) => vdot(a.distC, a.moving)).sort((x, y) => y - x);
+  const cap = all.length >= 5 ? all[2] * 1.06 : Infinity;
+  const eff = list.filter((a) => { const t = parseYmd(a.start.slice(0, 10)).getTime(); return t <= end && t >= start && a.distC >= 1600 && !a.trainer && !a.suspect && vdot(a.distC, a.moving) <= cap; });
+  if (!eff.length) return null;
+  let best = null;
+  for (const a of eff) { const v = vdot(a.distC, a.moving); if (!best || v > best.v) best = { v, a }; }
+  const out = { vdot: best.v, from: best.a, targets: {} };
+  for (const D of TARGETS) {
+    const tV = timeForVdot(best.v, D);
+    let tR = Infinity, rFrom = null;
+    for (const a of eff) { if (a.distC < D * 0.4) continue; const t = a.moving * Math.pow(D / a.distC, 1.06); if (t < tR) { tR = t; rFrom = a; } }
+    const cons = isFinite(tR) ? (tV + tR) / 2 : tV;
+    out.targets[D] = { vdot: tV, riegel: isFinite(tR) ? tR : null, cons, pace: cons / (D / 1000), rFrom };
+  }
+  return out;
+}
+// Allure 10 km actuelle (s/km), utilisée pour les allures d'entraînement.
+export function est10k(endDate = new Date(), list = cleanRuns()) {
+  const p = predictions(endDate, list, 60);
+  return p ? p.targets[10000].pace : NaN;
+}
+// Objectif réaliste : gain de 0,12 à 0,25 VDOT par semaine (OpenRun / Daniels).
+export function goalEta(goalPace, dist, pred) {
+  if (!pred) return null;
+  const need = vdot(dist, goalPace * dist / 1000);
+  const gap = need - pred.vdot;
+  if (gap <= 0) return { reached: true, need, gap: 0 };
+  return { reached: false, need, gap, wMin: Math.ceil(gap / 0.25), wMax: Math.ceil(gap / 0.12) };
+}
+
+export function weekKm(mon, list = cleanRuns()) {
+  const a = ymd(mon), b = ymd(addDays(mon, 7));
+  let m = list.filter((r) => r.start.slice(0, 10) >= a && r.start.slice(0, 10) < b).reduce((s, r) => s + r.distC, 0);
+  m += state.extras.filter((e) => e.date >= a && e.date < b && e.km).reduce((s, e) => s + e.km * 1000, 0);
+  return m;
+}
+
+export function runsOn(dateStr, list = cleanRuns()) { return list.filter((r) => r.start.slice(0, 10) === dateStr); }
+
+// Fatigue moyenne des 2 dernières séances notées (0-5).
+export function recentFatigue() {
+  const f = Object.values(state.feedback).filter((x) => x.date).sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 2);
+  if (f.length < 2) return 0;
+  return Math.min(...f.map((x) => x.fatigue ?? 0));
+}
+// Volume moyen des 4 dernières semaines complètes (km).
+export function avg4(list = cleanRuns()) {
+  const m = monday();
+  let t = 0;
+  for (let i = 1; i <= 4; i++) t += weekKm(addDays(m, -7 * i), list);
+  return t / 4000;
+}
+// Plus longue course des 30 derniers jours (km, corrigée).
+export function longest30(list = cleanRuns()) {
+  const lim = ymd(addDays(new Date(), -30));
+  return list.filter((r) => r.start.slice(0, 10) >= lim).reduce((m, r) => Math.max(m, r.distC / 1000), 0);
+}
+
+export function recentPain(days = 7) {
+  const lim = ymd(addDays(new Date(), -days));
+  let max = 0, n3 = 0;
+  for (const f of Object.values(state.feedback)) {
+    if (f.date >= lim) { max = Math.max(max, f.pain || 0); if ((f.pain || 0) >= 3) n3++; }
+  }
+  return { max, n3 };
+}
