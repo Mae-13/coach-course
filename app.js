@@ -2,6 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
+const APP_VERSION = '2026-12-15.6';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -359,6 +360,7 @@ function viewDonnees() {
         <div class="list-row"><span class="muted">FC max</span><b>${hr.value} bpm (${esc(hr.method)})</b></div>
         ${z.map((x) => `<div class="list-row"><span class="muted">${x.z}</span><b>${x.lo}–${x.hi} bpm</b></div>`).join('')}
         <span class="muted small">FC au poignet : à prendre comme un repère, pas au battement près.</span></div>
+      <div class="card"><div class="between"><b>Version de l’appli</b><span class="muted small">${APP_VERSION}</span></div><span class="muted small">Si une nouveauté n’apparaît pas, force la mise à jour. Tes données ne sont pas touchées.</span><button class="btn ghost small" data-act="force-update">Mettre à jour l’appli</button></div>
       <div class="card"><b>Sauvegarde</b><span class="muted small">Tes données vivent dans ce téléphone. Fais une sauvegarde de temps en temps.</span>
         <div class="grid2"><button class="btn ghost small" data-act="export">Exporter</button><label class="btn ghost small" style="cursor:pointer">Importer<input type="file" accept="application/json" id="imp" hidden></label></div>
         <button class="btn ghost small" data-act="reset" style="border-color:var(--warnink);color:var(--warnink)">Tout effacer</button></div>
@@ -450,6 +452,7 @@ $view.addEventListener('click', async (e) => {
     }
     render();
   }
+  if (act === 'force-update') { b.textContent = 'Mise à jour…'; await forceUpdate(); }
   if (act === 'del-extra') { const i = Number(b.dataset.i); D.update((s) => { s.extras.splice(i, 1); }); toast('Séance supprimée'); render(); }
   if (act === 'manage') { ui.manage = !ui.manage; render(); }
   if (act === 'del-type') { const i = Number(b.dataset.i); D.update((s) => { s.addTypes.splice(i, 1); }); if (!st().addTypes.some((t) => t.name === ui.add.type)) ui.add.type = st().addTypes[0]?.name || ''; render(); }
@@ -529,4 +532,21 @@ async function doSync(btn) {
   if (st().icu && (!st().lastSync || Date.now() - Date.parse(st().lastSync) > 3 * 3600e3)) doSync(null);
 })();
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+// Mises à jour : le service worker vérifie à chaque ouverture et quand l'appli revient au premier plan.
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+    reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+  }).catch(() => {});
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+}
+export async function forceUpdate() {
+  try {
+    const regs = await navigator.serviceWorker?.getRegistrations?.() || [];
+    await Promise.all(regs.map((r) => r.unregister()));
+    const ks = await caches.keys();
+    await Promise.all(ks.map((k) => caches.delete(k)));
+  } catch {}
+  location.replace(location.pathname + '?v=' + Date.now() + location.hash);
+}
