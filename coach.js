@@ -3,7 +3,7 @@
 // avec leurs sources dans README.md.
 import { addDays, ymd, parseYmd, fmtPace, fmtDur, wd, dayN as dayName } from './data.js';
 
-export const COLORS = { warm: '#7BC6A4', work: '#FF6B4A', hill: '#2F7FA8', tempo: '#E2A13B', goal: '#FC5A1E', rec: '#C9D8CF', cool: '#7BC6A4', easy: '#7BC6A4', long: '#2F7FA8', extra: '#A9D8EE' };
+export const COLORS = { warm: '#7BC6A4', work: '#FF6B4A', hill: '#2F7FA8', tempo: '#E2A13B', goal: '#FC5A1E', rec: '#C9D8CF', cool: '#7BC6A4', easy: '#7BC6A4', long: '#2F7FA8', extra: '#3FA46A' };
 
 // Types de séance de qualité.
 const T = { VITESSE: 0, COTES: 1, MINUTE: 2, SEUIL: 3, SPE10: 4, SPE20: 5 };

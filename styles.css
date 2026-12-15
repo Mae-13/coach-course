@@ -133,3 +133,6 @@ pre.copy{white-space:pre-wrap;background:var(--card);border-radius:12px;padding:
 .goalbtn{padding:8px 12px}
 .note.swipe{display:flex;gap:8px;align-items:flex-start;touch-action:pan-y;user-select:none;-webkit-user-select:none}
 .nx{flex:none;background:none;border:0;font-size:20px;line-height:1;padding:0 2px;color:inherit;opacity:.55;cursor:pointer}
+button.sess{width:100%;border:0;font:inherit;text-align:left;cursor:pointer}
+.sess .chev{color:var(--muted);font-size:20px}
+.dots{display:flex;gap:3px;justify-content:center;min-height:8px}

@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-15.13';
+const APP_VERSION = '2026-12-15.16';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -203,7 +203,8 @@ function viewSemaine() {
     const s = wk.sessions.find((x) => x.day === i);
     const done = D.runsOn(k, runs).length;
     const fut = k >= today;
-    return `<button class="day ${i === sel ? 'today' : ''}" data-act="sel-day" data-i="${i}" data-has="${s && fut && !done ? 1 : 0}" data-ok="${fut && !done ? 1 : 0}" aria-pressed="${i === sel}" aria-label="${esc(D.dayN(i))} ${d.getDate()}"><span>${k === today ? '•' + l : l}</span><b>${d.getDate()}</b><span class="dot" style="background:${done ? '#F2F5EF' : s ? kindColor(s) : 'transparent'};${done ? 'outline:2px solid #7BC6A4' : ''}"></span></button>`;
+    const ex = st().extras.some((e) => e.date === k);
+    return `<button class="day ${i === sel ? 'today' : ''}" data-act="sel-day" data-i="${i}" data-has="${s && fut && !done ? 1 : 0}" data-ok="${fut && !done ? 1 : 0}" aria-pressed="${i === sel}" aria-label="${esc(D.dayN(i))} ${d.getDate()}"><span>${k === today ? '•' + l : l}</span><b>${d.getDate()}</b><span class="dots"><span class="dot" style="background:${done ? '#F2F5EF' : s ? kindColor(s) : 'transparent'};${done ? 'outline:2px solid #7BC6A4' : ''}${!done && !s && ex ? ';display:none' : ''}"></span>${ex ? `<span class="dot" style="background:${C.COLORS.extra}"></span>` : ''}</span></button>`;
   }).join('');
   const selS = wk.sessions.find((x) => x.day === sel);
   const selDone = selDate <= today ? D.dayDone(selDate, runs) : null;
@@ -219,9 +220,10 @@ function viewSemaine() {
   };
   const row = (s) => {
     const done = D.runsOn(s.date, runs)[0];
-    return `<a class="sess ${done ? 'done' : ''}" href="#seance/${s.key}"><span class="when">${esc(D.dayN(s.day).slice(0, 3))} ${D.parseYmd(s.date).getDate()}</span><span class="bar" style="background:${kindColor(s)}"></span><span style="flex:1"><span class="t" style="display:block">${esc(s.title)}${done ? ' ✓' : sentMark(s)}</span><span class="d">${done ? D.fmtKm(done.distC) + ' km faits' : D.fmtKm(s.km * 1000) + ' km · ' + D.fmtPace(s.steps[0].pace) + '/km'}</span></span></a>`;
+    return `<button class="sess ${done ? 'done' : ''}" data-act="go-day" data-i="${s.day}"><span class="when">${esc(D.dayN(s.day).slice(0, 3))} ${D.parseYmd(s.date).getDate()}</span><span class="bar" style="background:${kindColor(s)}"></span><span style="flex:1"><span class="t" style="display:block">${esc(s.title)}${done ? ' ✓' : sentMark(s)}</span><span class="d">${done ? D.fmtKm(done.distC) + ' km faits' : D.fmtKm(s.km * 1000) + ' km · ' + D.fmtPace(s.steps[0].pace) + '/km'}</span></span><span class="chev" aria-hidden="true">›</span></button>`;
   };
-  const exRow = (e) => `<div class="sess"><span class="when">${esc(D.dayNameOf(D.parseYmd(e.date)).slice(0, 3))} ${D.parseYmd(e.date).getDate()}</span><span class="bar" style="background:${C.COLORS.extra}"></span><span style="flex:1"><span class="t" style="display:block">${esc(e.type)}</span><span class="d">${e.km ? D.fmtKm(e.km * 1000) + ' km · ' : ''}ajoutée par toi</span></span><button class="x" data-act="del-extra" data-i="${st().extras.indexOf(e)}" aria-label="Supprimer cette séance">×</button></div>`;
+  const exDay = (e) => Math.round((D.parseYmd(e.date) - mon) / 864e5);
+  const exRow = (e) => `<button class="sess" data-act="go-day" data-i="${exDay(e)}"><span class="when">${esc(D.dayNameOf(D.parseYmd(e.date)).slice(0, 3))} ${D.parseYmd(e.date).getDate()}</span><span class="bar" style="background:${C.COLORS.extra}"></span><span style="flex:1"><span class="t" style="display:block">${esc(e.type)}</span><span class="d">${e.km ? D.fmtKm(e.km * 1000) + ' km · ' : ''}ajoutée par toi</span></span><span class="chev" aria-hidden="true">›</span></button>`;
   const kmTot = kmDone;
 const g = st().goals, goalTxt = g.phase === 2 ? '20 km à ' + D.fmtPace(g.pace20) : '10 km à ' + D.fmtPace(g.pace10);
   const left = Math.max(0, g.minKm - kmTot);
@@ -240,14 +242,15 @@ const g = st().goals, goalTxt = g.phase === 2 ? '20 km à ' + D.fmtPace(g.pace20
       <div class="between"><span class="label">${selDate === today ? 'Aujourd’hui · ' : ''}${esc(D.dayLabel(D.addDays(mon, sel)))}</span>${(selS && selDate >= today && !D.runsOn(selDate, runs).length) || selDone ? '' : `<button class="pill lake" style="border:0;cursor:pointer" data-act="edit-day">${ui.editDay ? 'Fermer' : 'Ajouter une séance'}</button>`}</div>
       ${selDone ? doneCard(selDate, selDone, selS) : selS ? card(selS) : `<div class="card"><span class="muted">Repos ce jour-là. Touche « Ajouter une séance » si tu veux courir ce jour-là.</span></div>`}
       ${selDone && ui.fix ? fixEditor(selDate, selDone) : ''}
+      ${extras.filter((e) => e.date === selDate).map((e) => `<div class="sess"><span class="bar" style="background:${C.COLORS.extra}"></span><span style="flex:1"><span class="t" style="display:block">${esc(e.type)}</span><span class="d">${e.km ? D.fmtKm(e.km * 1000) + ' km · ' : ''}ajoutée par toi</span></span><button class="act del" style="padding:8px 10px" data-act="del-extra" data-i="${st().extras.indexOf(e)}">🗑 Supprimer</button></div>`).join('')}
       ${selS && selDate >= today && !D.runsOn(selDate, runs).length ? `<div class="acts"><button class="act" data-act="move-start" aria-pressed="${!!ui.moving}">⇄ Déplacer</button><button class="act" data-act="edit-day" aria-pressed="${!!ui.editDay}">✎ Changer</button><button class="act del" data-act="del-day" data-d="${sel}">🗑 Supprimer</button></div>` : ''}
       ${ui.moving && selS ? moveChooser(wk, sel, mon, today, runs) : ''}
       ${ui.editDay ? dayEditor(wk, sel) : ''}
       ${selS && selDate >= today ? '<span class="muted small" style="text-align:center">Astuce : tu peux aussi faire glisser une séance d’un jour à l’autre dans la bande du haut.</span>' : ''}
       ${D.runsOn(today, runs).length && !st().feedback['date:' + today] ? `<a class="btn" href="#ressenti/date:${today}">Noter mon ressenti</a>` : ''}
       <div class="between" style="margin-top:4px"><span class="label">Le reste de la semaine</span><span class="row" style="gap:14px"><a href="#planifier" style="font-weight:700;color:var(--forest);padding:8px 0;text-decoration:none">Planifier</a><a href="#ajouter" style="font-weight:700;color:#C2410C;padding:8px 0;text-decoration:none">+ Ajouter</a></span></div>
-      ${next.map(row).join('')}${extras.map(exRow).join('')}
-      ${past.length ? `<div class="label">Plus tôt cette semaine</div>${past.map(row).join('')}` : ''}
+      ${[...next.map((x) => [x.date, 0, row(x)]), ...extras.filter((e) => e.date >= today && e.date !== selDate).map((e) => [e.date, 1, exRow(e)])].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1])).map((x) => x[2]).join('')}
+      ${(() => { const pe = extras.filter((e) => e.date < today && e.date !== selDate); const items = [...past.map((x) => [x.date, 0, row(x)]), ...pe.map((e) => [e.date, 1, exRow(e)])].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1])); return items.length ? `<div class="label">Plus tôt cette semaine</div>${items.map((x) => x[2]).join('')}` : ''; })()}
     </section>`;
 }
 
@@ -579,6 +582,7 @@ $view.addEventListener('click', async (e) => {
     render();
   }
   if (act === 'dismiss') { dismissNote(b.closest('.note')); return; }
+  if (act === 'go-day') { ui.sel = Number(b.dataset.i); ui.editDay = false; ui.moving = false; ui.fix = false; ui.fixDraft = null; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
   if (act === 'km-detail') { ui.kmDetail = !ui.kmDetail; render(); }
   if (act === 'sync-now') { await doSync(b); }
   if (act === 'edit-day') { ui.editDay = !ui.editDay; ui.moving = false; render(); }
