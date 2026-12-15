@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-15.19';
+const APP_VERSION = '2026-12-15.20';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -414,9 +414,10 @@ function viewProgres() {
       <span class="sub">${etaTxt}</span>
     </section>
     <section class="pad">
-      <div class="card"><b>Mes records</b>
-        ${[5000, 10000, 20000].map((T) => { const r = recs[T]; return `<div class="list-row"><span><b>${names[T]}</b> <span class="muted small">${r ? '· ' + dd(r.run) + ' · ' + esc(r.run.name || '') : ''}</span></span><b>${r ? D.fmtTime(r.time) + ' <span class="muted small">' + D.fmtPace(r.pace) + '/km</span>' : '–'}</b></div>`; }).join('')}
-        <span class="muted small">Ta meilleure course d’au moins cette distance (fractionnés et tapis exclus). Allures téléphone ramenées à l’échelle Garmin.</span></div>
+      <div class="card" style="gap:10px"><b>Mes records</b>
+        <div class="medals">${[5000, 10000, 20000].map((T, i) => { const r = recs[T]; return `<div class="medal m${i}"><span class="disc"><span>${T / 1000}</span><small>km</small></span>
+          <b class="tm">${r ? D.fmtTime(r.time) : '–'}</b><span class="pc">${r ? D.fmtPace(r.pace) + '/km' : '&nbsp;'}</span><span class="dt">${r ? esc(D.parseYmd(r.run.start.slice(0, 10)).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: '2-digit' })) : '&nbsp;'}</span></div>`; }).join('')}</div>
+        <span class="muted small" style="text-align:right">*échelle Garmin</span></div>
       ${pred ? `<div class="card"><b>Ce que tu pourrais courir à fond aujourd’hui (${todayTxt})</b>
         <div class="pred">${D.TARGETS.map((D_) => { const t = pred.targets[D_]; return `<span>${names[D_]}</span><b>${D.fmtTime(t.cons)}</b><span class="muted">${D.fmtPace(t.pace)}/km</span>`; }).join('')}</div>
         <span class="muted small">C’est une estimation, pas un objectif : elle se calcule à partir de tes meilleures courses des 60 derniers jours (la meilleure : ${D.fmtKm(pred.from.distC)} km le ${dd(pred.from)}), avec deux méthodes classiques (VDOT de Daniels et formule de Riegel). Pas besoin de courir à fond pour la mesurer, mais un test ou une séance rapide la fait bouger. Le 20 km et le semi supposent des sorties longues régulières.</span></div>` : '<div class="note info">Pas encore assez de courses : relie intervals.icu ou importe ton historique dans Données.</div>'}
