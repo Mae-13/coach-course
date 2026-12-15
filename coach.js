@@ -20,7 +20,7 @@ export const PHASES = {
 // on s'entraîne sur la forme du moment, pas sur l'objectif (règle OpenRun / Daniels).
 export function paces(P, goal, goal20 = goal) {
   const g = Math.max(goal, P * 0.96);
-  return { easy: P * 1.15, long: P * 1.15, vma: P * 0.9, i1: P * 0.92, p400: P * 0.92, p1k: P * 0.96, seuil: P * 1.03, jog: P * 1.3, hill: P * 1.05, goal: g, goal20: Math.max(goal20, P * 1.0), goalReached: g <= goal + 0.5 };
+  return { easy: P * 1.15, long: P * 1.15, vma: P * 0.9, i1: P * 0.92, p400: P * 0.92, p1k: P * 0.96, P5: P * 0.965, seuil: P * 1.03, jog: P * 1.3, hill: P * 1.05, goal: g, goal20: Math.max(goal20, P * 1.0), goalReached: g <= goal + 0.5 };
 }
 
 const warm = (pc) => ({ kind: 'warm', t: 'Échauffement', d: '15 min footing + 3 accélérations progressives', secs: 900, pace: pc.easy });
@@ -134,6 +134,14 @@ export function proposals(state, mon, ctx) {
   if (trim < 1) notes.push('Fatigue notée à ' + ctx.fatigue + '/5 sur tes dernières séances : fractionné allégé de 30 %, même intensité (règle OpenRun).');
   const alts = { [T.VITESSE]: [T.SEUIL, T.COTES], [T.SEUIL]: [T.VITESSE, T.COTES], [T.COTES]: [T.SEUIL, T.VITESSE], [T.MINUTE]: [T.SEUIL, T.COTES], [T.SPE10]: [T.SEUIL, T.MINUTE], [T.SPE20]: [T.SEUIL, T.MINUTE] }[block];
   const qual = [block, ...alts].map((b, i) => ({ ...finish(quality(b, i ? Math.min(lvl, 1) : lvl, pc, trim)), kind: 'quality', type: b, rec: i === 0 }));
+  // Fin de bloc (semaine allégée) : un test court pour recaler les prédictions, qui ne reposent que
+  // sur des efforts soutenus. Ralentir ses footings ne les fait jamais baisser.
+  if (lvl === 3 && block !== T.SPE10 && trim >= 1) {
+    const t5 = finish({ title: 'Test 5 km', tag: 'Test', why: 'Un 5 km à fond mais régulier, pour mesurer ta forme et recaler tes prédictions. Lance une activité à part pour les 5 km (arrête-la avant le retour au calme).',
+      steps: [warm(pc), { kind: 'work', t: '5 km à fond, régulier', d: 'Pars un peu en dedans, accélère sur le dernier km', dist: 5000, pace: pc.P5 }, cool(pc)] });
+    qual.unshift({ ...t5, kind: 'quality', type: 'test5', rec: true });
+    qual[1].rec = false; qual.length = 3;
+  }
   // Sortie longue : au moins 16 km (choix de Maé, pour garder le 20 km à portée),
   // progression dans le bloc, semaine 4 plus courte. Étape 20 km : le 20 km une fois par bloc (≈ 1 fois par mois).
   const base = state.goals.phase === 2 ? [17, 18, 20, 15] : [16, 17, 18, 15];
