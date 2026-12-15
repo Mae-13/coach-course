@@ -131,3 +131,5 @@ pre.copy{white-space:pre-wrap;background:var(--card);border-radius:12px;padding:
 .kmrow.sub{padding-left:70px;font-size:12px}
 .hero h1{font-size:28px;white-space:nowrap}
 .goalbtn{padding:8px 12px}
+.note.swipe{display:flex;gap:8px;align-items:flex-start;touch-action:pan-y;user-select:none;-webkit-user-select:none}
+.nx{flex:none;background:none;border:0;font-size:20px;line-height:1;padding:0 2px;color:inherit;opacity:.55;cursor:pointer}

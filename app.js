@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-15.11';
+const APP_VERSION = '2026-12-15.12';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -121,6 +121,36 @@ function kmDetail(mon, runs) {
     ${st().icu ? '<button class="btn small" data-act="sync-now">Synchroniser maintenant</button>' : ''}</div>`;
 }
 
+// Messages du coach comme des notifications : balayer vers la gauche (ou ×) pour les effacer.
+// Une note effacée ne revient pas cette semaine, sauf si son texte change.
+const noteKey = (mon, n) => D.ymd(mon) + '|' + n;
+function notesHtml(notes, mon) {
+  const gone = st().dismissed || {};
+  return notes.filter((n) => !/^Il manque/.test(n) && !gone[noteKey(mon, n)]).map((n) => `<div class="note swipe ${/Douleur|chargée|Attention/.test(n) ? 'warn' : 'info'}" data-note="${esc(noteKey(mon, n))}"><span style="flex:1">${esc(n)}</span><button class="nx" data-act="dismiss" aria-label="Effacer ce message">×</button></div>`).join('');
+}
+function dismissNote(el) {
+  const k = el.dataset.note;
+  el.style.transition = 'transform .2s, opacity .2s'; el.style.transform = 'translateX(-110%)'; el.style.opacity = '0';
+  setTimeout(() => { D.update((s) => { s.dismissed = s.dismissed || {}; s.dismissed[k] = true;
+    const lim = D.ymd(D.addDays(D.monday(), -28)); for (const x of Object.keys(s.dismissed)) if (x.slice(0, 10) < lim) delete s.dismissed[x]; }); render(); }, 200);
+}
+let sw = null;
+$view.addEventListener('pointerdown', (e) => { const el = e.target.closest('.note.swipe'); if (el && !e.target.closest('button')) sw = { el, x: e.clientX, y: e.clientY, on: false }; });
+$view.addEventListener('pointermove', (e) => {
+  if (!sw) return;
+  const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
+  if (!sw.on) { if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { sw = null; return; } if (Math.abs(dx) < 10) return; sw.on = true; }
+  sw.el.style.transition = 'none'; sw.el.style.transform = `translateX(${Math.min(0, dx)}px)`; sw.el.style.opacity = String(Math.max(0.3, 1 + Math.min(0, dx) / 300));
+});
+const endSwipe = (e) => {
+  if (!sw) return; const s0 = sw; sw = null;
+  if (!s0.on) return;
+  if (e.type === 'pointerup' && e.clientX - s0.x < -80) dismissNote(s0.el);
+  else { s0.el.style.transition = 'transform .2s, opacity .2s'; s0.el.style.transform = ''; s0.el.style.opacity = ''; }
+};
+$view.addEventListener('pointerup', endSwipe);
+$view.addEventListener('pointercancel', endSwipe);
+
 function moveChooser(wk, sel, mon, today, runs) {
   const chips = [0, 1, 2, 3, 4, 5, 6].filter((i) => i !== sel).map((i) => {
     const k = D.ymd(D.addDays(mon, i));
@@ -174,7 +204,7 @@ const g = st().goals, goalTxt = g.phase === 2 ? '20 km à ' + D.fmtPace(g.pace20
       <div class="week">${dayHtml}</div>
     </section>
     <section class="pad">
-      ${wk.notes.filter((n) => !/^Il manque/.test(n)).map((n) => `<div class="note ${/Douleur|chargée|Attention/.test(n) ? 'warn' : 'info'}">${esc(n)}</div>`).join('')}
+      ${notesHtml(wk.notes, mon)}
       ${!st().icu ? `<div class="note info">Relie intervals.icu dans l’onglet <a href="#donnees">Données</a> : tes courses Garmin arrivent seules et tes séances partent sur la montre.</div>` : ''}
       <div class="between"><span class="label">${selDate === today ? 'Aujourd’hui · ' : ''}${esc(D.dayLabel(D.addDays(mon, sel)))}</span>${selS && selDate >= today && !D.runsOn(selDate, runs).length ? '' : `<button class="pill lake" style="border:0;cursor:pointer" data-act="edit-day">${ui.editDay ? 'Fermer' : 'Ajouter une séance'}</button>`}</div>
       ${selS ? card(selS) : `<div class="card"><span class="muted">${D.runsOn(selDate, runs).length ? 'Course faite ce jour-là, hors plan.' : 'Repos ce jour-là. Touche « Ajouter une séance » si tu veux courir ce jour-là.'}</span></div>`}
@@ -267,7 +297,7 @@ function viewPlanifier() {
       ${lDay ? `<div class="label" style="margin:0">Sortie longue · ${esc(D.dayN(lDay.day).toLowerCase())}</div>${opts(wk.pr.longs, 'long', cfg.long)}` : ''}
       <div class="pstep"><span class="num">${qDay || lDay ? 3 : 2}</span><span><b>Ta semaine</b><span class="d">Vérifie, puis valide. Tu pourras encore déplacer chaque séance depuis l’accueil.</span></span></div>
       <div class="card" style="gap:6px"><div class="row" style="gap:14px;align-items:center">${ring(kmPlan, st().goals.minKm, { size: 76, label: 'faits et prévus' })}<span class="small">${okPlan ? '<b>Avec ce plan, ton minimum est atteint.</b>' : '<b>Avec ce plan, il manque ' + D.fmtKm((st().goals.minKm - kmPlan) * 1000, 0) + ' km.</b> Ajoute un jour ou choisis une option plus longue.'} <span class="muted">Km déjà faits compris.</span></span></div>${plan}</div>
-      ${wk.notes.filter((n) => !/^Il manque/.test(n)).map((n) => `<div class="note ${/Douleur|chargée|Attention/.test(n) ? 'warn' : 'info'}">${esc(n)}</div>`).join('')}
+      ${notesHtml(wk.notes, target)}
       <button class="btn" data-act="save-plan">${st().icu ? 'Valider et envoyer sur ma montre' : 'Valider ma semaine'}</button>
     </section>`;
 }
@@ -504,6 +534,7 @@ $view.addEventListener('click', async (e) => {
     render();
   }
   if (act === 'sel-day') { if (dragJustEnded) return; ui.sel = Number(b.dataset.i); ui.editDay = false; ui.moving = false; render(); }
+  if (act === 'dismiss') { dismissNote(b.closest('.note')); return; }
   if (act === 'km-detail') { ui.kmDetail = !ui.kmDetail; render(); }
   if (act === 'sync-now') { await doSync(b); }
   if (act === 'edit-day') { ui.editDay = !ui.editDay; ui.moving = false; render(); }
