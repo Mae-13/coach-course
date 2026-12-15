@@ -303,7 +303,7 @@ function viewDonnees() {
       <div class="card"><div class="between"><b>intervals.icu</b><span class="pill ${s.icu ? '' : 'hard'}">${s.icu ? 'Reliée' : 'Non reliée'}</span></div>
         ${s.icu ? `<span class="muted small">${s.icu.name ? esc(s.icu.name) + ' · ' : ''}${nRuns} courses · dernière synchro ${s.lastSync ? esc(new Date(s.lastSync).toLocaleString('fr-FR')) : 'jamais'}</span>
           <button class="btn" data-act="sync">Synchroniser maintenant</button>
-          <details><summary class="muted small">Pour que les séances arrivent sur la montre</summary><ol class="small" style="padding-left:18px">
+          <details open><summary class="muted small">Pour que les séances arrivent sur la montre</summary><ol class="small" style="padding-left:18px">
             <li>Sur intervals.icu : Settings > Connections > Garmin, coche « Upload planned workouts ».</li>
             <li>Settings > Run > Threshold pace : mets <b>${D.fmtPace(C.paces(currentP(), s.goals.pace10, s.goals.pace20).seuil)}/km</b>. Sans ça, les allures n’arrivent pas sur la montre.</li>
             <li>Sur la montre : Entraînement > Exercices, ou le calendrier du jour.</li></ol></details>
@@ -311,7 +311,8 @@ function viewDonnees() {
         : `<ol class="small" style="padding-left:18px;margin:0">
             <li>Crée un compte gratuit sur <b>intervals.icu</b> (avec Google, 30 secondes).</li>
             <li>Settings > Connections : relie <b>Garmin Connect</b> et coche « Upload planned workouts ».</li>
-            <li>Settings > Developer Settings (tout en bas) : génère une <b>API key</b> et copie-la.</li></ol>
+            <li>Settings > Developer Settings (tout en bas) : génère une <b>API key</b> et copie-la.</li>
+            <li>Settings > Run > <b>Threshold pace</b> : mets <b>${D.fmtPace(C.paces(currentP(), s.goals.pace10, s.goals.pace20).seuil)}/km</b> (sinon les allures n’arrivent pas sur la montre).</li></ol>
           <label class="field">Clé API<input id="i-key" type="password" autocomplete="off" value="${esc(s.settings.icuKey)}"></label>
           <details><summary class="muted small">Identifiant athlète (facultatif)</summary><label class="field">Athlete ID<input id="i-ath" value="${esc(s.settings.icuAthlete)}" placeholder="0"></label><span class="muted small">Laisse 0 : intervals.icu reconnaît ton compte grâce à la clé.</span></details>
           <button class="btn" data-act="connect">Relier intervals.icu</button>
@@ -325,6 +326,7 @@ function viewDonnees() {
         ${cal.pairs.slice(-3).reverse().map((p) => `<div class="between small" style="background:rgba(255,255,255,.08);padding:8px 10px;border-radius:10px"><span>${esc(D.shortDate(D.parseYmd(p.garmin.start.slice(0, 10))))}</span><span>Tél. ${D.fmtPace(p.phone.moving / p.phone.distance * 1000)} · Garmin ${D.fmtPace(p.garmin.moving / p.garmin.distance * 1000)}</span></div>`).join('')}
       </div>
       <div class="card"><b>Mes repères</b>
+        <div class="list-row"><span class="muted">Allure seuil (Threshold pace)</span><b>${D.fmtPace(C.paces(currentP(), s.goals.pace10, s.goals.pace20).seuil)}/km</b></div>
         <div class="list-row"><span class="muted">FC max</span><b>${hr.value} bpm (${esc(hr.method)})</b></div>
         ${z.map((x) => `<div class="list-row"><span class="muted">${x.z}</span><b>${x.lo}–${x.hi} bpm</b></div>`).join('')}
         <span class="muted small">FC au poignet : à prendre comme un repère, pas au battement près.</span></div>
