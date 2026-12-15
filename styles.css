@@ -148,3 +148,7 @@ button.sess{width:100%;border:0;font:inherit;text-align:left;cursor:pointer}
 .medal .tm{font-family:Archivo,sans-serif;font-size:17px}
 .medal .pc{font-size:12px;color:var(--forest);font-weight:600}
 .medal .dt{font-size:11px;color:var(--muted)}
+.chk{display:flex;gap:6px;align-items:center;padding:6px 0;border-top:1px solid #EEEDE6;font-size:14px}
+.chk .d{display:block;font-size:12px;color:var(--muted)}
+.mini{font:inherit;font-size:12px;font-weight:700;padding:7px 9px;border-radius:10px;border:1px solid #D9D8CF;background:#fff;color:var(--ink);cursor:pointer;white-space:nowrap}
+.mini.ok{background:var(--forest);color:#fff;border-color:var(--forest)}

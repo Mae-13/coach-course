@@ -182,7 +182,10 @@ export function cleanRuns() {
   }
   return runs().filter((a) => !drop.has(a.id)).map((a) => {
     const corr = a.device === 'phone' ? factor : 1;
-    return { ...a, name: names.get(a.id) || a.name, distC: a.distance / corr, speed: a.distance / corr / a.moving, suspect: suspect.has(a.id) || a.elapsed > 2 * a.moving + 600 };
+    // Choix faits à la main : « exclure » (bug GPS) ou « c'était bien moi » (on lui fait confiance).
+    const ex = (state.runFlags || {})[a.id];
+    const auto = suspect.has(a.id) || a.elapsed > 2 * a.moving + 600;
+    return { ...a, name: names.get(a.id) || a.name, distC: a.distance / corr, speed: a.distance / corr / a.moving, autoSuspect: auto, flag: ex || null, trusted: ex === 'ok', suspect: ex === 'out' || (auto && ex !== 'ok') };
   }).sort((a, b) => a.start < b.start ? -1 : 1);
 }
 
@@ -229,16 +232,22 @@ export function predictions(endDate = new Date(), list = cleanRuns(), days = 120
   // Écarte les efforts invraisemblables (GPS fou) : VDOT > 6 % au-dessus du 3e meilleur.
   const all = list.filter((a) => a.distC >= 1600 && !a.trainer && !a.suspect).map((a) => vdot(a.distC, a.moving)).sort((x, y) => y - x);
   const cap = all.length >= 5 ? all[2] * 1.06 : Infinity;
-  const eff = list.filter((a) => { const t = parseYmd(a.start.slice(0, 10)).getTime(); return t <= end && t >= start && a.distC >= 1600 && !a.trainer && !a.suspect && vdot(a.distC, a.moving) <= cap; });
+  const inWin = list.filter((a) => { const t = parseYmd(a.start.slice(0, 10)).getTime(); return t <= end && t >= start && a.distC >= 1600 && !a.trainer && !a.suspect; });
+  const eff = inWin.filter((a) => a.trusted || vdot(a.distC, a.moving) <= cap);
+  const outliers = inWin.filter((a) => !eff.includes(a));
   if (!eff.length) return null;
   // Pas de coupure nette : une course compte pleinement pendant 30 jours, puis perd 0,4 point de VDOT
   // par mois (la forme se perd doucement si on ne la confirme pas).
   const age = (a) => (end - parseYmd(a.start.slice(0, 10)).getTime()) / 864e5;
   const adj = (a) => vdot(a.distC, a.moving) - 0.4 * Math.max(0, age(a) - 30) / 30;
-  let best = null;
-  for (const a of eff) { const v = adj(a); if (!best || v > best.v) best = { v, a }; }
-  const out = { vdot: best.v, from: best.a, targets: {} };
-  const raw = vdot(best.a.distC, best.a.moving);
+  const ranked = eff.map((a) => ({ v: adj(a), a })).sort((x, y) => y.v - x.v);
+  let best = ranked[0], isolated = null;
+  // Une perf isolée ne fait pas tout bouger : tant qu'une 2e course (un autre jour) ne la confirme pas,
+  // on ne dépasse pas la 2e meilleure de plus de 0,5 point de VDOT.
+  const second = ranked.find((x) => x.a.start.slice(0, 10) !== best.a.start.slice(0, 10));
+  if (second && !best.a.trusted && best.v > second.v + 0.5) { isolated = best.a; best = { v: second.v + 0.5, a: best.a }; }
+  const out = { vdot: best.v, from: best.a, isolated, outliers, targets: {} };
+  const raw = vdot(best.a.distC, best.a.moving) ;
   for (const D of TARGETS) {
     const tV = timeForVdot(best.v, D);
     // Riegel depuis la même course, avec le même vieillissement.
@@ -260,7 +269,7 @@ export function records(list = cleanRuns(), dists = [5000, 10000, 20000]) {
   for (const T of dists) {
     let best = null;
     for (const a of list) {
-      if (a.distC < T * 0.98 || a.trainer || a.suspect || INTERVAL_NAME.test(a.name || '') || vdot(a.distC, a.moving) > cap) continue;
+      if (a.distC < T * 0.98 || a.trainer || a.suspect || INTERVAL_NAME.test(a.name || '') || (!a.trusted && vdot(a.distC, a.moving) > cap)) continue;
       const t = a.moving * T / a.distC;
       if (!best || t < best.time) best = { time: t, pace: t / (T / 1000), run: a };
     }

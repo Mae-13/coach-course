@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-15.21';
+const APP_VERSION = '2026-12-15.22';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -179,6 +179,22 @@ function fixEditor(date, dd) {
     <span class="muted small">Si tu as fait plusieurs enregistrements (échauffement, puis une reprise), mets le total. Le coach ajuste la semaine.</span>
     <button class="btn" data-act="fix-save">Enregistrer</button>
     ${dd.fixed ? '<button class="btn ghost small" data-act="fix-reset">Revenir aux données enregistrées</button>' : ''}</div>`;
+}
+
+// Sorties à vérifier : bug probable du téléphone ou de la montre, ou perf isolée.
+function checkCard(runs, pred) {
+  const lim = D.ymd(D.addDays(new Date(), -120));
+  const why = new Map();
+  for (const r of runs) if (r.start.slice(0, 10) >= lim && r.autoSuspect) why.set(r.id, 'écart téléphone / montre ou pause anormale');
+  for (const r of (pred && pred.outliers) || []) if (!r.flag) why.set(r.id, 'allure très au-dessus de tes autres courses');
+  if (pred && pred.isolated) why.set(pred.isolated.id, 'perf isolée, pas encore confirmée');
+  for (const r of runs) if (r.flag && r.start.slice(0, 10) >= lim) why.set(r.id, why.get(r.id) || '');
+  const list = runs.filter((r) => why.has(r.id)).sort((a, b) => (a.start < b.start ? 1 : -1));
+  if (!list.length) return '';
+  return `<div class="card" style="gap:6px"><b>Sorties à vérifier</b>
+    ${list.map((r) => `<div class="chk"><span style="flex:1"><b>${esc(D.shortDate(D.parseYmd(r.start.slice(0, 10))))}</b> · ${D.fmtKm(r.distC)} km à ${D.fmtPace(r.moving / r.distC * 1000)}/km<span class="d">${r.flag === 'ok' ? 'Validée par toi' : r.flag === 'out' ? 'Exclue des prédictions' : esc(why.get(r.id))}</span></span>
+      ${r.flag ? `<button class="mini" data-act="run-flag" data-id="${esc(r.id)}" data-v="">Annuler</button>` : `<button class="mini ok" data-act="run-flag" data-id="${esc(r.id)}" data-v="ok">C’était moi</button><button class="mini" data-act="run-flag" data-id="${esc(r.id)}" data-v="out">Exclure</button>`}</div>`).join('')}
+    <span class="muted small">Une sortie douteuse ne compte pas dans les prédictions ni les allures du plan, tant que tu ne la valides pas.</span></div>`;
 }
 
 function moveChooser(wk, sel, mon, today, runs) {
@@ -419,7 +435,9 @@ function viewProgres() {
         <span class="muted small" style="text-align:right">*échelle Garmin</span></div>
       ${pred ? `<div class="card"><b>Prédictions</b>
         <div class="pred">${D.TARGETS.map((D_) => { const t = pred.targets[D_]; return `<span>${names[D_]}</span><b>${D.fmtTime(t.cons)}</b><span class="muted">${D.fmtPace(t.pace)}/km</span>`; }).join('')}</div>
-        <span class="muted small" style="text-align:right">*méthodes Daniels (VDOT) et Riegel</span></div>` : '<div class="note info">Pas encore assez de courses : relie intervals.icu ou importe ton historique dans Données.</div>'}
+        <span class="muted small">Basées sur ta course du ${dd(pred.from)} : ${D.fmtKm(pred.from.distC)} km à ${D.fmtPace(pred.from.moving / pred.from.distC * 1000)}/km${pred.isolated ? ', comptée avec prudence tant qu’une autre course ne la confirme pas' : ''}.</span>
+        <span class="muted small" style="text-align:right">*méthodes Daniels (VDOT) et Riegel</span></div>
+      ${checkCard(runs, pred)}` : '<div class="note info">Pas encore assez de courses : relie intervals.icu ou importe ton historique dans Données.</div>'}
       <div class="card"><b>Ton allure ${dist / 1000} km estimée, semaine après semaine</b>
         <div class="bars">${est.map((e, i) => `<div class="col"><span>${D.fmtPace(e)}</span><div style="height:${isFinite(e) ? Math.round(15 + (maxS - e) / (maxS - minS) * 85) : 0}%;background:${i === est.length - 1 ? 'var(--hard)' : 'var(--forest)'}"></div><small class="dl">${esc(weeks[i].getDate() + '/' + (weeks[i].getMonth() + 1))}</small></div>`).join('')}</div>
         <span class="muted small">Chaque barre = une semaine (date du dimanche), de la plus ancienne à gauche à cette semaine en orange. Plus la barre est haute, plus tu es rapide. Une course compte à 100 % pendant un mois, puis de moins en moins : sans course rapide récente, la courbe descend doucement. Un test ou un fractionné réussi la fait remonter.</span></div>
@@ -597,6 +615,7 @@ $view.addEventListener('click', async (e) => {
     toast(act === 'fix-reset' ? 'Course remise comme enregistrée' : 'Course corrigée, semaine ajustée');
     render();
   }
+  if (act === 'run-flag') { const id = b.dataset.id, v = b.dataset.v; D.update((s) => { s.runFlags = s.runFlags || {}; if (v) s.runFlags[id] = v; else delete s.runFlags[id]; }); toast(v === 'ok' ? 'Sortie validée' : v === 'out' ? 'Sortie exclue' : 'Choix annulé'); render(); return; }
   if (act === 'dismiss') { dismissNote(b.closest('.note')); return; }
   if (act === 'go-day') { ui.sel = Number(b.dataset.i); ui.editDay = false; ui.moving = false; ui.fix = false; ui.fixDraft = null; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
   if (act === 'km-detail') { ui.kmDetail = !ui.kmDetail; render(); }
