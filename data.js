@@ -258,13 +258,24 @@ export function goalEta(goalPace, dist, pred) {
 }
 
 export function weekKm(mon, list = cleanRuns()) {
-  const a = ymd(mon), b = ymd(addDays(mon, 7));
-  let m = list.filter((r) => r.start.slice(0, 10) >= a && r.start.slice(0, 10) < b).reduce((s, r) => s + r.distC, 0);
+  const a = ymd(mon), b = ymd(addDays(mon, 7)), fix = state.dayFix || {};
+  const inW = (k) => k >= a && k < b;
+  let m = list.filter((r) => inW(r.start.slice(0, 10)) && !(fix[r.start.slice(0, 10)] && fix[r.start.slice(0, 10)].km != null)).reduce((s, r) => s + r.distC, 0);
+  for (const [k, f] of Object.entries(fix)) if (inW(k) && f.km != null) m += f.km * 1000;
   m += state.extras.filter((e) => e.date >= a && e.date < b && e.km).reduce((s, e) => s + e.km * 1000, 0);
   return m;
 }
 
 export function runsOn(dateStr, list = cleanRuns()) { return list.filter((r) => r.start.slice(0, 10) === dateStr); }
+
+// Course(s) d'un jour, avec la correction faite à la main (type de séance, km) s'il y en a une.
+export const KIND_LABEL = { quality: 'Fractionné', long: 'Sortie longue', easy: 'Footing' };
+export function dayDone(dateStr, list = cleanRuns()) {
+  const rs = runsOn(dateStr, list), fx = (state.dayFix || {})[dateStr];
+  if (!rs.length && !fx) return null;
+  const km = fx && fx.km != null ? fx.km : rs.reduce((t, r) => t + r.distC, 0) / 1000;
+  return { km, kind: (fx && fx.kind) || null, runs: rs, fixed: !!fx };
+}
 
 // Fatigue moyenne des 2 dernières séances notées (0-5).
 export function recentFatigue() {

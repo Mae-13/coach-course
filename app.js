@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-15.12';
+const APP_VERSION = '2026-12-15.13';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -41,7 +41,13 @@ function ctx() {
     o.km += r.distC / 1000;
     if (D.HARD_NAME.test(r.name || '') || (r.distC >= 3000 && isFinite(P) && r.moving / r.distC * 1000 < P * 1.02)) o.hard = true;
   }
-  return { done, P: currentP(), pain: D.recentPain(), fatigue: D.recentFatigue(), longest30: D.longest30(runs), avg4: D.avg4(runs), doneDates: new Set(runs.map((r) => r.start.slice(0, 10))), today: D.ymd(new Date()) };
+  // Corrections faites à la main sur une journée courue (type, km).
+  for (const [k, f] of Object.entries(st().dayFix || {})) {
+    const o = done[k] || (done[k] = { km: 0, hard: false });
+    if (f.km != null) o.km = f.km;
+    if (f.kind) { o.hard = f.kind === 'quality'; o.long = f.kind === 'long'; }
+  }
+  return { done, P: currentP(), pain: D.recentPain(), fatigue: D.recentFatigue(), longest30: D.longest30(runs), avg4: D.avg4(runs), doneDates: new Set([...runs.map((r) => r.start.slice(0, 10)), ...Object.keys(st().dayFix || {})]), today: D.ymd(new Date()) };
 }
 function week(mon = D.monday(), cfg) {
   ensureStart();
@@ -116,6 +122,7 @@ function kmDetail(mon, runs) {
   const ex = st().extras.filter((e) => e.date >= a && e.date < b && e.km);
   return `<div class="kmdetail"><b>Ce qui compte cette semaine</b>
     ${all.map(line).join('') || '<span class="sub">Aucune course trouvée pour l’instant.</span>'}
+    ${Object.entries(st().dayFix || {}).filter(([k, f]) => k >= a && k < b && f.km != null).map(([k, f]) => `<div class="kmrow"><span>${esc(D.dayLabel(D.parseYmd(k)))}</span><span style="flex:1">Total corrigé par toi <span class="sub">· remplace les courses de ce jour</span></span><b>${D.fmtKm(f.km * 1000)} km</b></div>`).join('')}
     ${ex.map((e) => `<div class="kmrow"><span>${esc(D.dayLabel(D.parseYmd(e.date)))}</span><span style="flex:1">${esc(e.type)} <span class="sub">· ajoutée par toi</span></span><b>${D.fmtKm(e.km * 1000)} km</b></div>`).join('')}
     <span class="sub">Une course qui manque ? ${st().icu ? `Dernière synchro intervals.icu : ${st().lastSync ? esc(new Date(st().lastSync).toLocaleString('fr-FR', { weekday: 'short', hour: '2-digit', minute: '2-digit' })) : 'jamais'}.` : 'Relie intervals.icu dans Données.'}</span>
     ${st().icu ? '<button class="btn small" data-act="sync-now">Synchroniser maintenant</button>' : ''}</div>`;
@@ -151,6 +158,29 @@ const endSwipe = (e) => {
 $view.addEventListener('pointerup', endSwipe);
 $view.addEventListener('pointercancel', endSwipe);
 
+// Journée courue : ce qui a été fait, modifiable (type de séance et km).
+function doneCard(date, dd, planned) {
+  const auto = dd.runs.some((r) => D.HARD_NAME.test(r.name || '')) ? 'quality' : dd.km >= 12 ? 'long' : null;
+  const kind = dd.kind || auto || (planned ? planned.kind : null);
+  const label = kind ? D.KIND_LABEL[kind] : 'Course';
+  const col = kind ? kindColor({ kind }) : '#7BC6A4';
+  const parts = dd.runs.map((r) => D.fmtKm(r.distC) + ' km' + (r.device === 'phone' ? ' (téléphone)' : ' (Garmin)')).join(' + ');
+  return `<div class="card" style="gap:8px"><div class="between"><span class="pill" style="background:${col};color:#10241B">${esc(label)}</span><span class="muted small">Fait ✓</span></div>
+    <div class="big">${D.fmtKm(dd.km * 1000)} km</div>
+    <span class="muted small">${dd.fixed ? 'Corrigé par toi' + (parts ? ' · enregistré : ' + esc(parts) : '') : esc(parts)}${planned && !dd.kind ? ' · prévu : ' + esc(planned.title) : ''}</span>
+    <button class="act" data-act="fix-open" aria-pressed="${!!ui.fix}">✎ Modifier cette course</button></div>`;
+}
+function fixEditor(date, dd) {
+  const f = ui.fixDraft || (ui.fixDraft = { kind: dd.kind || '', km: String(Math.round(dd.km * 10) / 10).replace('.', ',') });
+  const chip = (k, t) => `<button data-act="fix-kind" data-v="${k}" aria-pressed="${f.kind === k}">${t}</button>`;
+  return `<div class="card" style="gap:10px"><b>C’était quoi, cette sortie ?</b>
+    <div class="chips">${chip('quality', 'Fractionné')}${chip('long', 'Sortie longue')}${chip('easy', 'Footing')}</div>
+    <label class="field">Distance totale du jour (km)<input id="fix-km" inputmode="decimal" value="${esc(f.km)}"></label>
+    <span class="muted small">Si tu as fait plusieurs enregistrements (échauffement, puis une reprise), mets le total. Le coach ajuste la semaine.</span>
+    <button class="btn" data-act="fix-save">Enregistrer</button>
+    ${dd.fixed ? '<button class="btn ghost small" data-act="fix-reset">Revenir aux données enregistrées</button>' : ''}</div>`;
+}
+
 function moveChooser(wk, sel, mon, today, runs) {
   const chips = [0, 1, 2, 3, 4, 5, 6].filter((i) => i !== sel).map((i) => {
     const k = D.ymd(D.addDays(mon, i));
@@ -176,6 +206,7 @@ function viewSemaine() {
     return `<button class="day ${i === sel ? 'today' : ''}" data-act="sel-day" data-i="${i}" data-has="${s && fut && !done ? 1 : 0}" data-ok="${fut && !done ? 1 : 0}" aria-pressed="${i === sel}" aria-label="${esc(D.dayN(i))} ${d.getDate()}"><span>${k === today ? '•' + l : l}</span><b>${d.getDate()}</b><span class="dot" style="background:${done ? '#F2F5EF' : s ? kindColor(s) : 'transparent'};${done ? 'outline:2px solid #7BC6A4' : ''}"></span></button>`;
   }).join('');
   const selS = wk.sessions.find((x) => x.day === sel);
+  const selDone = selDate <= today ? D.dayDone(selDate, runs) : null;
   const next = wk.sessions.filter((x) => x.date >= today && x.day !== sel);
   const past = wk.sessions.filter((x) => x.date < today && x.day !== sel);
   const extras = st().extras.filter((e) => e.date >= D.ymd(mon) && e.date < D.ymd(D.addDays(mon, 7)));
@@ -206,8 +237,9 @@ const g = st().goals, goalTxt = g.phase === 2 ? '20 km à ' + D.fmtPace(g.pace20
     <section class="pad">
       ${notesHtml(wk.notes, mon)}
       ${!st().icu ? `<div class="note info">Relie intervals.icu dans l’onglet <a href="#donnees">Données</a> : tes courses Garmin arrivent seules et tes séances partent sur la montre.</div>` : ''}
-      <div class="between"><span class="label">${selDate === today ? 'Aujourd’hui · ' : ''}${esc(D.dayLabel(D.addDays(mon, sel)))}</span>${selS && selDate >= today && !D.runsOn(selDate, runs).length ? '' : `<button class="pill lake" style="border:0;cursor:pointer" data-act="edit-day">${ui.editDay ? 'Fermer' : 'Ajouter une séance'}</button>`}</div>
-      ${selS ? card(selS) : `<div class="card"><span class="muted">${D.runsOn(selDate, runs).length ? 'Course faite ce jour-là, hors plan.' : 'Repos ce jour-là. Touche « Ajouter une séance » si tu veux courir ce jour-là.'}</span></div>`}
+      <div class="between"><span class="label">${selDate === today ? 'Aujourd’hui · ' : ''}${esc(D.dayLabel(D.addDays(mon, sel)))}</span>${(selS && selDate >= today && !D.runsOn(selDate, runs).length) || selDone ? '' : `<button class="pill lake" style="border:0;cursor:pointer" data-act="edit-day">${ui.editDay ? 'Fermer' : 'Ajouter une séance'}</button>`}</div>
+      ${selDone ? doneCard(selDate, selDone, selS) : selS ? card(selS) : `<div class="card"><span class="muted">Repos ce jour-là. Touche « Ajouter une séance » si tu veux courir ce jour-là.</span></div>`}
+      ${selDone && ui.fix ? fixEditor(selDate, selDone) : ''}
       ${selS && selDate >= today && !D.runsOn(selDate, runs).length ? `<div class="acts"><button class="act" data-act="move-start" aria-pressed="${!!ui.moving}">⇄ Déplacer</button><button class="act" data-act="edit-day" aria-pressed="${!!ui.editDay}">✎ Changer</button><button class="act del" data-act="del-day" data-d="${sel}">🗑 Supprimer</button></div>` : ''}
       ${ui.moving && selS ? moveChooser(wk, sel, mon, today, runs) : ''}
       ${ui.editDay ? dayEditor(wk, sel) : ''}
@@ -533,7 +565,19 @@ $view.addEventListener('click', async (e) => {
     try { await I.pushSessions([s], C.icuText); toast('Séance envoyée vers ta montre'); } catch (err) { toast(err.message); }
     render();
   }
-  if (act === 'sel-day') { if (dragJustEnded) return; ui.sel = Number(b.dataset.i); ui.editDay = false; ui.moving = false; render(); }
+  if (act === 'sel-day') { if (dragJustEnded) return; ui.sel = Number(b.dataset.i); ui.editDay = false; ui.moving = false; ui.fix = false; ui.fixDraft = null; render(); }
+  if (act === 'fix-open') { ui.fix = !ui.fix; ui.fixDraft = null; render(); }
+  if (act === 'fix-kind') { const km = document.getElementById('fix-km'); if (km) ui.fixDraft.km = km.value; ui.fixDraft.kind = ui.fixDraft.kind === b.dataset.v ? '' : b.dataset.v; render(); }
+  if (act === 'fix-save' || act === 'fix-reset') {
+    const mon = D.monday(), date = D.ymd(D.addDays(mon, ui.sel ?? Math.round((D.parseYmd(D.ymd(new Date())) - mon) / 864e5)));
+    const km = parseFloat(String(document.getElementById('fix-km')?.value || '').replace(',', '.'));
+    D.update((s) => { s.dayFix = s.dayFix || {};
+      if (act === 'fix-reset') delete s.dayFix[date];
+      else s.dayFix[date] = { kind: ui.fixDraft.kind || null, km: isFinite(km) && km > 0 ? Math.round(km * 100) / 100 : null }; });
+    ui.fix = false; ui.fixDraft = null;
+    toast(act === 'fix-reset' ? 'Course remise comme enregistrée' : 'Course corrigée, semaine ajustée');
+    render();
+  }
   if (act === 'dismiss') { dismissNote(b.closest('.note')); return; }
   if (act === 'km-detail') { ui.kmDetail = !ui.kmDetail; render(); }
   if (act === 'sync-now') { await doSync(b); }

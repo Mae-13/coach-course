@@ -234,8 +234,8 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
     const missed = (x) => dateOf(x.day) < ctx.today && !doneOn(x.day);
     const future = (x) => dateOf(x.day) > ctx.today || (dateOf(x.day) === ctx.today && !doneOn(x.day));
     const longKm = (out.find((x) => x.kind === 'long') || pr.longs[0]).km;
-    const qDoneDay = doneDays.find((d) => doneOn(d).hard || out.some((x) => x.day === d && x.kind === 'quality'));
-    const lDoneDay = doneDays.find((d) => doneOn(d).km >= Math.max(12, longKm * 0.75) || out.some((x) => x.day === d && x.kind === 'long'));
+    const qDoneDay = doneDays.find((d) => doneOn(d).hard || (doneOn(d).long === undefined && out.some((x) => x.day === d && x.kind === 'quality')));
+    const lDoneDay = doneDays.find((d) => doneOn(d).long || (doneOn(d).km >= Math.max(12, longKm * 0.75) && doneOn(d).long !== false) || out.some((x) => x.day === d && x.kind === 'long'));
     const dn = (d) => dayName(d).toLowerCase();
     for (let i = out.length - 1; i >= 0; i--) if (out[i].kind === 'easy' && missed(out[i])) out.splice(i, 1);
     // Séance clé déjà couverte par une course faite : on ne la remet pas (si elle vient du coach).
@@ -253,7 +253,7 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
     const busy = (d) => out.some((x) => x.day === d);
     // Lendemain d'un fractionné ou d'une sortie longue (faits ou prévus) : pas de course.
     // Après un petit footing ou le tapis du kiné, courir reste possible.
-    const bigDone = (d) => { const r = doneOn(d); return r && dateOf(d) <= ctx.today && (r.hard || r.km >= Math.max(12, longKm * 0.75) || out.some((x) => x.day === d && x.kind !== 'easy')); };
+    const bigDone = (d) => { const r = doneOn(d); return r && dateOf(d) <= ctx.today && (r.hard || r.long || (r.km >= Math.max(12, longKm * 0.75) && r.long !== false) || out.some((x) => x.day === d && x.kind !== 'easy')); };
     const afterRun = (d) => d > 0 && (bigDone(d - 1) || out.some((x) => x.day === d - 1 && x.kind !== 'easy' && !missed(x) && !doneOn(d - 1)));
     const free = (d, self) => dateOf(d) >= ctx.today && !(d in over) && !doneOn(d) && !afterRun(d)
       && !out.some((x) => x !== self && x.day === d && (x.kind !== 'easy' || x.mine))
