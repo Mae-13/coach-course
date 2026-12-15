@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-15.8';
+const APP_VERSION = '2026-12-15.9';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();

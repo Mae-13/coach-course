@@ -134,12 +134,13 @@ export function proposals(state, mon, ctx) {
   if (trim < 1) notes.push('Fatigue notée à ' + ctx.fatigue + '/5 sur tes dernières séances : fractionné allégé de 30 %, même intensité (règle OpenRun).');
   const alts = { [T.VITESSE]: [T.SEUIL, T.COTES], [T.SEUIL]: [T.VITESSE, T.COTES], [T.COTES]: [T.SEUIL, T.VITESSE], [T.MINUTE]: [T.SEUIL, T.COTES], [T.SPE10]: [T.SEUIL, T.MINUTE], [T.SPE20]: [T.SEUIL, T.MINUTE] }[block];
   const qual = [block, ...alts].map((b, i) => ({ ...finish(quality(b, i ? Math.min(lvl, 1) : lvl, pc, trim)), kind: 'quality', type: b, rec: i === 0 }));
-  // Sortie longue : progression par bloc, semaine 4 plus courte.
-  const base = state.goals.phase === 2 ? [16, 17, 18, 14] : [15, 16, 17, 13];
+  // Sortie longue : au moins 16 km (choix de Maé, pour garder le 20 km à portée),
+  // progression dans le bloc, semaine 4 plus courte. Étape 20 km : le 20 km une fois par bloc (≈ 1 fois par mois).
+  const base = state.goals.phase === 2 ? [17, 18, 20, 14] : [16, 17, 18, 14];
   let L = Math.min(state.goals.longKm, base[lvl] + cycle);
   // Règle Frandsen 2025 (BJSM) : pas plus de 10 % au-dessus de la plus longue des 30 derniers jours.
-  if (ctx.longest30 > 0 && L > Math.floor(ctx.longest30 * 1.1)) {
-    const cap = Math.max(8, Math.floor(ctx.longest30 * 1.1));
+  if (ctx.longest30 > 0 && L > Math.round(ctx.longest30 * 1.1)) {
+    const cap = Math.max(8, Math.round(ctx.longest30 * 1.1));
     notes.push('Sortie longue limitée à ' + cap + ' km : ta plus longue des 30 derniers jours fait ' + ctx.longest30.toFixed(1).replace('.', ',') + ' km, et dépasser +10 % augmente le risque de blessure.');
     L = cap;
   }
@@ -159,6 +160,7 @@ export function proposals(state, mon, ctx) {
 // ctx.doneDates : dates où une course a été faite ; ctx.today : 'YYYY-MM-DD'.
 export function buildWeek(state, mon, cfg, ctx, extrasKm) {
   const pr = proposals(state, mon, ctx);
+  let weekDoneKm = 0;
   const over = cfg.over || {};
   const ov = Object.values(over);
   const hasQ = ov.some((o) => o.t === 'q'), hasL = ov.some((o) => o.t === 'l');
@@ -279,11 +281,23 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
     const left = Math.max(0, state.goals.runsPerWeek - deleted - doneDays.length);
     let extra = out.filter(future).length - left;
     for (let i = out.length - 1; i >= 0 && extra > 0; i--) if (future(out[i]) && out[i].kind === 'easy' && !out[i].mine) { out.splice(i, 1); extra--; }
+    // Volume : les footings à venir se rallongent pour viser le minimum de la semaine,
+    // en comptant les km déjà courus (et le tapis du kiné). Footing plafonné à 10 km.
+    const doneKm = days7.filter((d) => dateOf(d) <= ctx.today).reduce((t, d) => t + ((ctx.done && ctx.done[dateOf(d)]) ? ctx.done[dateOf(d)].km : 0), 0);
+    const ez = out.filter((x) => future(x) && x.kind === 'easy' && !x.mine);
+    const fixed = out.filter((x) => future(x) && !ez.includes(x)).reduce((t, x) => t + x.km, 0);
+    const want = (pr.light ? state.goals.minKm : state.goals.minKm * 1.05) - doneKm - extrasKm - fixed;
+    if (ez.length) {
+      const each = Math.min(10, Math.max(5, Math.round(want / ez.length)));
+      ez.forEach((x) => { const strides = /lignes droites/.test(x.title); Object.assign(x, easy(each, pr.pc, strides), { day: x.day }); });
+    }
     out.forEach((x) => { x.date = dateOf(x.day); });
     out.sort((a, b) => a.day - b.day);
+    weekDoneKm = doneKm;
   }
   out.forEach((s) => { s.key = s.date + ':' + s.kind; });
-  const km = out.reduce((s, x) => s + x.km, 0) + extrasKm;
+  // Total de la semaine : km déjà courus + séances encore à faire + bonus ajoutés.
+  const km = (ctx.today ? out.filter((x) => x.date > ctx.today || (x.date === ctx.today && !(ctx.done && ctx.done[x.date]))) : out).reduce((s, x) => s + x.km, 0) + extrasKm + weekDoneKm;
   if (km < state.goals.minKm - 0.5) notes.push('Il manque ' + Math.round(state.goals.minKm - km) + ' km pour ton minimum : ajoute un jour ou choisis une option plus longue.');
   if (ctx.avg4 > 0 && km > ctx.avg4 * 1.15) notes.push('Semaine chargée : ' + Math.round(km) + ' km, soit +' + Math.round((km / ctx.avg4 - 1) * 100) + ' % par rapport à tes 4 dernières semaines. Si tu es fatiguée, prends l’option plus courte.');
   if (pr.light) notes.push('Semaine plus légère (4e du bloc) : le corps assimile le travail des 3 semaines précédentes.');
