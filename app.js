@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-15.24';
+const APP_VERSION = '2026-12-15.25';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -435,7 +435,7 @@ function viewProgres() {
         <span class="muted small" style="text-align:right">*échelle Garmin</span></div>
       ${pred ? `<div class="card"><b>Prédictions</b>
         <div class="pred">${D.TARGETS.map((D_) => { const t = pred.targets[D_]; return `<span>${names[D_]}</span><b>${D.fmtTime(t.cons)}</b><span class="muted">${D.fmtPace(t.pace)}/km</span>`; }).join('')}</div>
-        <span class="muted small">Basées sur ta course du ${dd(pred.from)} : ${D.fmtKm(pred.from.distC)} km à ${D.fmtPace(pred.from.moving / pred.from.distC * 1000)}/km${pred.isolated ? ', comptée avec prudence tant qu’une autre course ne la confirme pas' : ''}.</span>
+        <span class="muted small" style="white-space:nowrap">Réf. : ${D.fmtKm(pred.from.distC, 0)} km à ${D.fmtPace(pred.from.moving / pred.from.distC * 1000)}/km</span>
         <span class="muted small" style="text-align:right">*méthodes Daniels (VDOT) et Riegel</span></div>
       ${checkCard(runs, pred)}` : '<div class="note info">Pas encore assez de courses : relie intervals.icu ou importe ton historique dans Données.</div>'}
       <div class="card"><b>Ton allure ${dist / 1000} km estimée, semaine après semaine</b>

@@ -243,13 +243,22 @@ export function predictions(endDate = new Date(), list = cleanRuns(), days = 120
   // par mois (la forme se perd doucement si on ne la confirme pas).
   const age = (a) => (end - parseYmd(a.start.slice(0, 10)).getTime()) / 864e5;
   const adj = (a) => vdot(a.distC, a.moving) - 0.4 * Math.max(0, age(a) - 30) / 30;
-  const ranked = eff.map((a) => ({ v: adj(a), a })).sort((x, y) => y.v - x.v);
+  // Un test (nom contenant « test » ou « max ») compte double, mais ne remplace pas le calcul :
+  // on fait la moyenne pondérée des 3 meilleurs efforts (jours différents), la meilleure pèse le plus.
+  const isTest = (a) => /(^|\W)(test|max)(\W|$)/i.test(a.name || '');
+  const byDay = new Map();
+  for (const a of eff) { const v = adj(a), k = a.start.slice(0, 10); if (!byDay.has(k) || v > byDay.get(k).v) byDay.set(k, { v, a }); }
+  const ranked = [...byDay.values()].sort((x, y) => y.v - x.v);
   let best = ranked[0], isolated = null;
   // Une perf isolée ne fait pas tout bouger : tant qu'une 2e course (un autre jour) ne la confirme pas,
   // on ne dépasse pas la 2e meilleure de plus de 0,5 point de VDOT.
   const second = ranked.find((x) => x.a.start.slice(0, 10) !== best.a.start.slice(0, 10));
   if (second && !best.a.trusted && best.v > second.v + 0.5) { isolated = best.a; best = { v: second.v + 0.5, a: best.a }; }
-  const out = { vdot: best.v, from: best.a, isolated, outliers, targets: {} };
+  const top = [best, ...ranked.slice(1, 3)];
+  const w = top.map((x, i) => [3, 2, 1][i] * (isTest(x.a) ? 2 : 1));
+  const vMix = top.reduce((t, x, i) => t + x.v * w[i], 0) / w.reduce((t, x) => t + x, 0);
+  best = { v: Math.min(best.v, vMix), a: best.a };
+  const out = { vdot: best.v, from: best.a, isolated, outliers, used: top.map((x) => x.a), targets: {} };
   const raw = vdot(best.a.distC, best.a.moving) ;
   for (const D of TARGETS) {
     const tV = timeForVdot(best.v, D);
