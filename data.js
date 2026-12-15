@@ -6,7 +6,7 @@ const DEFAULT = {
   icu: null, // { name } une fois la connexion vérifiée
   lastSync: null,
   activities: [],
-  goals: { pace10: 355, pace20: 360, minKm: 30, longKm: 20, runsPerWeek: 3, age: 30, weekStart: 0, phase: 1 },
+  goals: { easyHr: null, pace10: 355, pace20: 360, minKm: 30, longKm: 20, runsPerWeek: 3, age: 30, weekStart: 0, phase: 1 },
   plan: { start: null, phase2Start: null, weeks: {} },
   sent: {}, // clé de séance -> { date, at } envoyée sur intervals.icu
   addTypes: [{ name: 'Tapis chez le kiné', km: true }, { name: 'Course sans montre', km: true }, { name: 'Renfo', km: false }],
@@ -170,18 +170,19 @@ export function calibration() {
 // Si la Garmin a enregistré l'essentiel de la sortie, on garde la Garmin ; sinon le téléphone corrigé.
 export function cleanRuns() {
   const { factor } = calibration();
-  const drop = new Set(), suspect = new Set();
+  const drop = new Set(), suspect = new Set(), names = new Map();
   for (const x of groups()) {
     const gDist = x.garmin.reduce((s, a) => s + a.distance, 0);
     if (gDist >= 0.85 * x.phone.distance / factor) {
       drop.add(x.phone.id);
+      x.garmin.forEach((a) => names.set(a.id, x.phone.name));
       // Garmin nettement plus longue que le téléphone corrigé : distance douteuse.
       if (gDist > 1.05 * x.phone.distance / factor) x.garmin.forEach((a) => suspect.add(a.id));
     } else x.garmin.forEach((a) => drop.add(a.id));
   }
   return runs().filter((a) => !drop.has(a.id)).map((a) => {
     const corr = a.device === 'phone' ? factor : 1;
-    return { ...a, distC: a.distance / corr, speed: a.distance / corr / a.moving, suspect: suspect.has(a.id) || a.elapsed > 2 * a.moving + 600 };
+    return { ...a, name: names.get(a.id) || a.name, distC: a.distance / corr, speed: a.distance / corr / a.moving, suspect: suspect.has(a.id) || a.elapsed > 2 * a.moving + 600 };
   }).sort((a, b) => a.start < b.start ? -1 : 1);
 }
 
@@ -191,6 +192,17 @@ export function hrMax() {
   if (vals.length < 5) return { value: tanaka, method: 'formule (âge)' };
   const p95 = vals[Math.min(vals.length - 1, Math.floor(vals.length * 0.95))];
   return p95 > tanaka ? { value: p95, method: 'tes courses' } : { value: tanaka, method: 'formule (âge)' };
+}
+
+// Plafond de FC pour les sorties faciles : réglable, sinon 78 % de la FC max.
+export function easyCeil() { return state.goals.easyHr || Math.round(hrMax().value * 0.78); }
+// Sorties faciles avec FC (montre) : ni fractionné ni test d'après le nom, et allure lente.
+const HARD_NAME = /(^|\W)(fr|fraction\w*|seuil|30.?30|c[oô]tes?|vma|test|tempo|max|\d+\s?x\s?\d+\w*)(\W|$)/i;
+export function easyRuns(list = cleanRuns(), days = 56) {
+  const lim = ymd(addDays(new Date(), -days));
+  const P = est10k(new Date(), list);
+  return list.filter((r) => r.avgHr && r.distC >= 3000 && r.start.slice(0, 10) >= lim && !r.trainer && !HARD_NAME.test(r.name || '') && (!isFinite(P) || r.moving / r.distC * 1000 >= P * 1.06))
+    .map((r) => ({ ...r, easyOk: r.avgHr <= easyCeil() }));
 }
 
 export function zones() {

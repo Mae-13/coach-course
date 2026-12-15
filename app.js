@@ -118,7 +118,7 @@ function viewSeance(key) {
   if (!s) return `<section class="top"><a class="back" href="#semaine">‹ Ma semaine</a><h1>Séance introuvable</h1></section>`;
   const z = D.zones();
   const done = D.runsOn(s.date, D.cleanRuns())[0];
-  const hrHint = s.kind === 'quality' ? `FC visée ${z[2].lo}–${z[3].hi} bpm` : `FC visée sous ${z[0].hi} bpm`;
+  const hrHint = s.kind === 'quality' ? `FC visée ${z[2].lo}–${z[3].hi} bpm` : `FC visée sous ${D.easyCeil()} bpm`;
   return `<section class="hero"><a class="back" href="#semaine">‹ Ma semaine</a>
       <span class="${tagClass(s)}">${esc(s.tag)} · ${esc(D.dayLabel(D.parseYmd(s.date)))}</span>
       <h1>${esc(s.title)}</h1>
@@ -214,6 +214,7 @@ function viewObjectifs() {
       ${stp('minKm', 'Volume par semaine', 'Minimum que je me fixe', g.minKm + ' km', 2)}
       ${stp('longKm', 'Sortie longue max', 'Garder ma capacité', g.longKm + ' km', 1)}
       ${stp('runsPerWeek', 'Sorties par semaine', 'Hors tapis chez le kiné', g.runsPerWeek, 1)}
+      ${stp('easyHr', 'FC max en footing', 'Plafond des sorties faciles', D.easyCeil() + ' bpm', 1)}
       ${stp('age', 'Âge', 'Pour estimer la FC si besoin', g.age + ' ans', 1)}
       <div class="card"><b>Ma semaine commence le</b><div class="chips"><button data-act="ws" data-v="0" aria-pressed="${(g.weekStart ?? 0) === 0}">Dimanche (comme Garmin)</button><button data-act="ws" data-v="1" aria-pressed="${g.weekStart === 1}">Lundi (comme Strava)</button></div></div>
       <div class="muted small">Si tu passes sous un minimum, l’appli te le signale. Si la douleur monte, la sécurité passe avant le volume.</div>
@@ -259,6 +260,15 @@ function viewProgres() {
         <div class="kpi"><b>${pred ? pred.vdot.toFixed(1).replace('.', ',') : '–'}</b><span>VDOT (forme)</span></div>
         <div class="kpi"><b>${eta && !eta.reached ? eta.need.toFixed(1).replace('.', ',') : '✓'}</b><span>VDOT visé</span></div>
       </div>
+      ${(() => {
+        const ez = D.easyRuns(runs, 56), ceil = D.easyCeil();
+        if (!ez.length) return '<div class="card"><b>FC de mes sorties faciles</b><span class="muted small">Pas encore de sortie facile avec la montre ces 8 dernières semaines.</span></div>';
+        const ok = ez.filter((r) => r.easyOk).length, avg = Math.round(ez.reduce((t, r) => t + r.avgHr, 0) / ez.length);
+        return `<div class="card"><div class="between"><b>FC de mes sorties faciles</b><span class="pill ${ok / ez.length >= 0.7 ? '' : 'hard'}">${ok}/${ez.length} sous ${ceil}</span></div>
+          <span class="muted small">Moyenne ${avg} bpm sur 8 semaines. En footing, tu dois pouvoir parler : vise sous ${ceil} bpm, quitte à ralentir ou marcher un peu en montée. C’est ce qui permet de récupérer et de bien réussir le fractionné.</span>
+          ${ez.slice(-6).reverse().map((r) => `<div class="list-row"><span class="muted">${esc(D.shortDate(D.parseYmd(r.start.slice(0, 10))))} · ${D.fmtKm(r.distC)} km · ${D.fmtPace(r.moving / r.distC * 1000)}/km</span><b style="color:${r.easyOk ? 'var(--forest)' : 'var(--warnink)'}">${Math.round(r.avgHr)} bpm ${r.easyOk ? '✓' : '↑'}</b></div>`).join('')}
+          <a class="muted small" href="#objectifs">Régler mon plafond facile ›</a></div>`;
+      })()}
       <div class="card"><b>Douleur (moyenne par semaine)</b>
         <div class="row" style="align-items:flex-end;height:40px;gap:6px">${painW.map((p) => `<div style="flex:1;height:${p == null ? 4 : 10 + p * 18}%;background:${p == null ? '#E2E1D8' : p >= 3 ? 'var(--hard)' : 'var(--easy)'};border-radius:4px"></div>`).join('')}</div></div>
     </section>`;
@@ -421,8 +431,8 @@ $view.addEventListener('click', async (e) => {
   }
   if (act === 'goal') {
     const k = b.dataset.k, d = Number(b.dataset.d);
-    const lim = { pace10: [240, 540], pace20: [240, 560], minKm: [10, 80], longKm: [8, 30], runsPerWeek: [2, 6], age: [14, 90] }[k];
-    D.update((s) => { s.goals[k] = Math.max(lim[0], Math.min(lim[1], s.goals[k] + d)); });
+    const lim = { easyHr: [110, 190], pace10: [240, 540], pace20: [240, 560], minKm: [10, 80], longKm: [8, 30], runsPerWeek: [2, 6], age: [14, 90] }[k];
+    D.update((s) => { const cur = k === 'easyHr' ? D.easyCeil() : s.goals[k]; s.goals[k] = Math.max(lim[0], Math.min(lim[1], cur + d)); });
     render();
   }
   if (act === 'ws') {
