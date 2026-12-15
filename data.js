@@ -227,12 +227,15 @@ export function timeForVdot(V, dist) {
 }
 export const TARGETS = [5000, 10000, 20000, 21097];
 // Meilleurs efforts (sorties entières, distances corrigées) sur une fenêtre de jours.
+// Fractionné : pauses et marche comprises, l'allure moyenne ne dit rien de ton niveau.
+export const INTERVAL_NAME = /(^|\W)(fr|fraction\w*|30.?30|c[oô]tes?|\d+\s?x\s?\d+\w*)(\W|$)/i;
+// Prédictions : seulement des efforts continus d'au moins 4 km (pas de fractionné, pas de tapis).
 export function predictions(endDate = new Date(), list = cleanRuns(), days = 120) {
   const end = endDate.getTime(), start = end - days * 864e5;
   // Écarte les efforts invraisemblables (GPS fou) : VDOT > 6 % au-dessus du 3e meilleur.
   const all = list.filter((a) => a.distC >= 1600 && !a.trainer && !a.suspect).map((a) => vdot(a.distC, a.moving)).sort((x, y) => y - x);
   const cap = all.length >= 5 ? all[2] * 1.06 : Infinity;
-  const inWin = list.filter((a) => { const t = parseYmd(a.start.slice(0, 10)).getTime(); return t <= end && t >= start && a.distC >= 1600 && !a.trainer && !a.suspect; });
+  const inWin = list.filter((a) => { const t = parseYmd(a.start.slice(0, 10)).getTime(); return t <= end && t >= start && a.distC >= 4000 && !a.trainer && !a.suspect && (a.trusted || !INTERVAL_NAME.test(a.name || '')); });
   const eff = inWin.filter((a) => a.trusted || vdot(a.distC, a.moving) <= cap);
   const outliers = inWin.filter((a) => !eff.includes(a));
   if (!eff.length) return null;
@@ -258,8 +261,6 @@ export function predictions(endDate = new Date(), list = cleanRuns(), days = 120
   }
   return out;
 }
-// Fractionné : l'allure moyenne ne veut rien dire pour un record.
-const INTERVAL_NAME = /(^|\W)(fr|fraction\w*|30.?30|c[oô]tes?|\d+\s?x\s?\d+\w*)(\W|$)/i;
 // Records : meilleure course d'au moins la distance, ramenée à la distance (allure moyenne × distance).
 // Mêmes filtres que les prédictions (pas de tapis, pas de GPS fou).
 export function records(list = cleanRuns(), dists = [5000, 10000, 20000]) {

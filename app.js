@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-15.22';
+const APP_VERSION = '2026-12-15.23';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -185,7 +185,7 @@ function fixEditor(date, dd) {
 function checkCard(runs, pred) {
   const lim = D.ymd(D.addDays(new Date(), -120));
   const why = new Map();
-  for (const r of runs) if (r.start.slice(0, 10) >= lim && r.autoSuspect) why.set(r.id, 'écart téléphone / montre ou pause anormale');
+  for (const r of runs) if (r.start.slice(0, 10) >= lim && r.autoSuspect && r.distC >= 4000 && !D.INTERVAL_NAME.test(r.name || '')) why.set(r.id, 'écart téléphone / montre ou pause anormale');
   for (const r of (pred && pred.outliers) || []) if (!r.flag) why.set(r.id, 'allure très au-dessus de tes autres courses');
   if (pred && pred.isolated) why.set(pred.isolated.id, 'perf isolée, pas encore confirmée');
   for (const r of runs) if (r.flag && r.start.slice(0, 10) >= lim) why.set(r.id, why.get(r.id) || '');

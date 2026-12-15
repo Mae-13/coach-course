@@ -1,6 +1,6 @@
 // Cache pour ouvrir l'appli hors ligne. Réseau d'abord, sans cache HTTP, pour toujours avoir la dernière version.
 // Les appels à intervals.icu ne passent jamais par ce cache.
-const VERSION = '2026-12-15.22';
+const VERSION = '2026-12-15.23';
 const CACHE = 'coach-course-' + VERSION;
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'data.js', 'coach.js', 'intervals.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', (e) => {
