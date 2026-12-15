@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-15.26';
+const APP_VERSION = '2026-12-15.27';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -439,7 +439,7 @@ function viewProgres() {
         if (!ez.length) return '<div class="card"><b>FC de mes sorties faciles</b><span class="muted small">Pas encore de sortie facile avec la montre ces 8 dernières semaines.</span></div>';
         const ok = ez.filter((r) => r.easyOk).length, avg = Math.round(ez.reduce((t, r) => t + r.avgHr, 0) / ez.length);
         return `<div class="card"><div class="between"><b>FC de mes sorties faciles</b><span class="pill ${ok / ez.length >= 0.7 ? '' : 'hard'}">${ok}/${ez.length} sous ${ceil}</span></div>
-          <span class="muted small">Moyenne ${avg} bpm sur 8 semaines. En footing, tu dois pouvoir parler : vise sous ${ceil} bpm, quitte à ralentir ou marcher un peu en montée. C’est ce qui permet de récupérer et de bien réussir le fractionné.</span>
+          <span class="small">Moyenne sur 8 semaines : <b>${avg} bpm</b></span><span class="muted small">Vise moins de ${ceil} bpm</span>
           ${ez.slice(-6).reverse().map((r) => `<div class="list-row"><span class="muted">${esc(D.shortDate(D.parseYmd(r.start.slice(0, 10))))} · ${D.fmtKm(r.distC)} km · ${D.fmtPace(r.moving / r.distC * 1000)}/km</span><b style="color:${r.easyOk ? 'var(--forest)' : 'var(--warnink)'}">${Math.round(r.avgHr)} bpm ${r.easyOk ? '✓' : '↑'}</b></div>`).join('')}
           <a class="muted small" href="#objectifs">Régler mon plafond facile ›</a></div>`;
       })()}
