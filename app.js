@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-15.17';
+const APP_VERSION = '2026-12-15.18';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -330,8 +330,8 @@ function viewPlanifier() {
   return `<section class="top"><a class="back" href="#semaine">‹ Ma semaine</a><h1>Planifier ma semaine</h1>
       <span class="muted">Semaine du ${esc(D.shortDate(target).replace(/\.$/, ''))}. En 3 étapes, le coach fait le reste.</span></section>
     <section class="pad">
-      <div class="pstep"><span class="num">1</span><span><b>Quand peux-tu courir ?</b><span class="d">Touche les jours où tu es dispo. Le coach y range ses séances.</span></span></div>
-      <div class="days">${[0, 1, 2, 3, 4, 5, 6].map((i) => `<button data-act="day" data-i="${i}" aria-pressed="${cfg.days[i]}"><span>${D.dayL(i)}</span><small>${D.addDays(target, i).getDate()}</small></button>`).join('')}</div>
+      <div class="pstep"><span class="num">1</span><span><b>Quand peux-tu courir ?</b><span class="d">Touche les jours où tu es dispo. Le coach y range ses séances. <a href="#objectifs" style="color:var(--forest);font-weight:600">Jours jamais dispo ›</a></span></span></div>
+      <div class="days">${[0, 1, 2, 3, 4, 5, 6].map((i) => (st().goals.unavail || []).includes(D.wd(i)) ? `<button disabled style="opacity:.35;text-decoration:line-through" aria-label="${esc(D.dayN(i))} : jamais dispo"><span>${D.dayL(i)}</span><small>${D.addDays(target, i).getDate()}</small></button>` : `<button data-act="day" data-i="${i}" aria-pressed="${cfg.days[i]}"><span>${D.dayL(i)}</span><small>${D.addDays(target, i).getDate()}</small></button>`).join('')}</div>
       ${qDay || lDay ? `<div class="pstep"><span class="num">2</span><span><b>Choisis ${qDay && lDay ? 'tes deux séances clés' : 'ta séance clé'}</b><span class="d">Le reste de la semaine, ce sont des footings faciles.</span></span></div>` : ''}
       ${qDay ? `<div class="label" style="margin:0">Fractionné · ${esc(D.dayN(qDay.day).toLowerCase())}</div>${opts(wk.pr.qual, 'quality', cfg.quality)}` : ''}
       ${lDay ? `<div class="label" style="margin:0">Sortie longue · ${esc(D.dayN(lDay.day).toLowerCase())}</div>${opts(wk.pr.longs, 'long', cfg.long)}` : ''}
@@ -378,6 +378,8 @@ function viewObjectifs() {
       ${stp('longKm', 'Sortie longue max', 'Garder ma capacité', g.longKm + ' km', 1)}
       ${stp('runsPerWeek', 'Sorties par semaine', 'Hors tapis chez le kiné', g.runsPerWeek, 1)}
       ${stp('easyHr', 'FC max en footing', 'Plafond des sorties faciles', D.easyCeil() + ' bpm', 1)}
+      <div class="card"><b>Jours où je ne peux jamais courir</b><div class="chips">${[0, 1, 2, 3, 4, 5, 6].map((i) => { const js = D.wd(i); return `<button data-act="unavail" data-v="${js}" aria-pressed="${(g.unavail || []).includes(js)}">${esc(D.dayN(i))}</button>`; }).join('')}</div>
+        <span class="muted small">Le coach ne placera jamais de séance ces jours-là. Pour une indispo ponctuelle, touche le jour sur l’accueil puis « Supprimer », ou décoche-le dans Planifier.</span></div>
       ${stp('age', 'Âge', 'Pour estimer la FC si besoin', g.age + ' ans', 1)}
       <div class="card"><b>Ma semaine commence le</b><div class="chips"><button data-act="ws" data-v="0" aria-pressed="${(g.weekStart ?? 0) === 0}">Dimanche (comme Garmin)</button><button data-act="ws" data-v="1" aria-pressed="${g.weekStart === 1}">Lundi (comme Strava)</button></div></div>
       <div class="muted small">Si tu passes sous un minimum, l’appli te le signale. Si la douleur monte, la sécurité passe avant le volume.</div>
@@ -445,7 +447,7 @@ function viewPlan() {
   const pred = D.predictions(new Date(), D.cleanRuns(), 60);
   const eta10 = D.goalEta(g.pace10, 10000, pred);
   const blockStart = (i) => D.addDays(D.parseYmd(g.phase === 2 && st().plan.phase2Start ? st().plan.phase2Start : st().plan.start), (Math.floor(w / 16) * 16 + i * 4) * 7);
-  return `<section class="top"><h1>Mon plan</h1><span class="muted">${esc(phase.name)} : ${D.fmtPace(g.phase === 2 ? g.pace20 : g.pace10)}/km. Pas de date imposée, le plan avance par blocs de 4 semaines.</span></section>
+  return `<section class="top"><h1>Mon plan</h1><span class="muted">${esc(phase.name)} : ${D.fmtPace(g.phase === 2 ? g.pace20 : g.pace10)}/km. Pas de date imposée, le plan avance par blocs de 4 semaines.</span><a class="pill lake" href="#objectifs">Mes objectifs et mes jours dispo ›</a></section>
     <section class="pad">
       <div class="label">Étape ${g.phase === 2 ? '2 sur 2 : 20 km' : '1 sur 2 : 10 km'}</div>
       <div class="tl">${phase.labels.map((l, i) => `<div class="${i === cur ? 'on' : i < cur ? 'past' : ''}"><b>${esc(l)}</b><br>${esc(D.shortDate(blockStart(i)))}</div>`).join('')}</div>
@@ -624,6 +626,12 @@ $view.addEventListener('click', async (e) => {
     const k = b.dataset.k, d = Number(b.dataset.d);
     const lim = { easyHr: [110, 190], pace10: [240, 540], pace20: [240, 560], minKm: [10, 80], longKm: [8, 30], runsPerWeek: [2, 6], age: [14, 90] }[k];
     D.update((s) => { const cur = k === 'easyHr' ? D.easyCeil() : s.goals[k]; s.goals[k] = Math.max(lim[0], Math.min(lim[1], cur + d)); });
+    render();
+  }
+  if (act === 'unavail') {
+    const v = Number(b.dataset.v);
+    D.update((s) => { const u = new Set(s.goals.unavail || []); u.has(v) ? u.delete(v) : u.add(v); s.goals.unavail = [...u]; });
+    toast((st().goals.unavail || []).includes(v) ? 'Noté : plus jamais de séance ce jour-là' : 'Jour de nouveau disponible');
     render();
   }
   if (act === 'ws') {

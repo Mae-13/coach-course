@@ -161,6 +161,20 @@ export function proposals(state, mon, ctx) {
 export function buildWeek(state, mon, cfg, ctx, extrasKm) {
   const pr = proposals(state, mon, ctx);
   let weekDoneKm = 0;
+  // Jours où elle ne peut jamais courir : jamais de séance du coach. S'il manque des jours,
+  // on en prend d'autres, le moins possible collés aux jours déjà choisis.
+  const unav = new Set(state.goals.unavail || []);
+  if (unav.size) {
+    const days = cfg.days.map((on, i) => on && !unav.has(wd(i)));
+    const want = Math.min(state.goals.runsPerWeek, 7 - unav.size);
+    while (days.filter(Boolean).length < want) {
+      const c = [0, 1, 2, 3, 4, 5, 6].filter((i) => !days[i] && !unav.has(wd(i)));
+      if (!c.length) break;
+      const near = (i) => (days[i - 1] ? 1 : 0) + (days[i + 1] ? 1 : 0);
+      days[c.sort((a, b) => near(a) - near(b) || Math.abs(a - 3) - Math.abs(b - 3))[0]] = true;
+    }
+    cfg = { ...cfg, days };
+  }
   const over = cfg.over || {};
   const ov = Object.values(over);
   const hasQ = ov.some((o) => o.t === 'q'), hasL = ov.some((o) => o.t === 'l');
@@ -255,7 +269,7 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
     // Après un petit footing ou le tapis du kiné, courir reste possible.
     const bigDone = (d) => { const r = doneOn(d); return r && dateOf(d) <= ctx.today && (r.hard || r.long || (r.km >= Math.max(12, longKm * 0.75) && r.long !== false) || out.some((x) => x.day === d && x.kind !== 'easy')); };
     const afterRun = (d) => d > 0 && (bigDone(d - 1) || out.some((x) => x.day === d - 1 && x.kind !== 'easy' && !missed(x) && !doneOn(d - 1)));
-    const free = (d, self) => dateOf(d) >= ctx.today && !(d in over) && !doneOn(d) && !afterRun(d)
+    const free = (d, self) => dateOf(d) >= ctx.today && !(d in over) && !unav.has(wd(d)) && !doneOn(d) && !afterRun(d)
       && !out.some((x) => x !== self && x.day === d && (x.kind !== 'easy' || x.mine))
       && !out.some((x) => x !== self && x.kind !== 'easy' && Math.abs(x.day - d) <= 1 && !missed(x)) || false;
     const place = (k, d) => { const ei = out.findIndex((x) => x !== k && x.day === d && x.kind === 'easy'); if (ei >= 0) out.splice(ei, 1); k.day = d; };
