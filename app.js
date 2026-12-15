@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-15.18';
+const APP_VERSION = '2026-12-15.19';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -403,18 +403,26 @@ function viewProgres() {
   const painW = weeks.map((m) => { const a = D.ymd(m), b = D.ymd(D.addDays(m, 7)); const v = Object.values(st().feedback).filter((f) => f.date >= a && f.date < b).map((f) => f.pain || 0); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; });
   const names = { 5000: '5 km', 10000: '10 km', 20000: '20 km', 21097: 'Semi' };
   const dd = (d) => esc(D.shortDate(D.parseYmd(d.start.slice(0, 10))));
+  const recs = D.records(runs);
+  const todayTxt = esc(D.shortDate(new Date()).replace(/\.$/, ''));
+  const when = (w) => esc(D.addDays(new Date(), w * 7).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }));
+  const etaTxt = !eta ? 'Pas encore assez de courses pour estimer.' : eta.reached ? 'D’après tes courses, ton objectif de ' + D.fmtPace(gp) + '/km est à ta portée : place au test !'
+    : 'Objectif ' + D.fmtPace(gp) + '/km : atteignable entre ' + when(eta.wMin) + ' et ' + when(eta.wMax) + ' (dans ' + eta.wMin + ' à ' + eta.wMax + ' semaines), si tu progresses au rythme habituel.';
   return `<section class="hero">
-      <span class="sub">Allure prédite sur ${dist / 1000} km</span>
-      <div class="row" style="align-items:baseline"><span class="huge">${D.fmtPace(cur)}</span><span>/km</span>${isFinite(first) && isFinite(cur) && first - cur >= 1 ? `<span class="pill lake" style="margin-left:auto">−${Math.round(first - cur)} s en 10 sem.</span>` : ''}</div>
-      <span class="sub">${!eta ? 'Pas encore assez de courses.' : eta.reached ? 'Objectif ' + D.fmtPace(gp) + '/km atteint d’après tes courses : place au test !' : 'Objectif ' + D.fmtPace(gp) + '/km : encore ' + eta.gap.toFixed(1).replace('.', ',') + ' point' + (eta.gap >= 2 ? 's' : '') + ' de VDOT, soit environ ' + eta.wMin + ' à ' + eta.wMax + ' semaines à ce rythme.'}</span>
+      <span class="sub">Ton allure sur ${dist / 1000} km si tu courais à fond aujourd’hui</span>
+      <div class="row" style="align-items:baseline"><span class="huge">${D.fmtPace(cur)}</span><span>/km</span></div>
+      <span class="sub">${etaTxt}</span>
     </section>
     <section class="pad">
-      ${pred ? `<div class="card"><b>Prédictions</b>
+      <div class="card"><b>Mes records</b>
+        ${[5000, 10000, 20000].map((T) => { const r = recs[T]; return `<div class="list-row"><span><b>${names[T]}</b> <span class="muted small">${r ? '· ' + dd(r.run) + ' · ' + esc(r.run.name || '') : ''}</span></span><b>${r ? D.fmtTime(r.time) + ' <span class="muted small">' + D.fmtPace(r.pace) + '/km</span>' : '–'}</b></div>`; }).join('')}
+        <span class="muted small">Ta meilleure course d’au moins cette distance (fractionnés et tapis exclus). Allures téléphone ramenées à l’échelle Garmin.</span></div>
+      ${pred ? `<div class="card"><b>Ce que tu pourrais courir à fond aujourd’hui (${todayTxt})</b>
         <div class="pred">${D.TARGETS.map((D_) => { const t = pred.targets[D_]; return `<span>${names[D_]}</span><b>${D.fmtTime(t.cons)}</b><span class="muted">${D.fmtPace(t.pace)}/km</span>`; }).join('')}</div>
-        <span class="muted small">Moyenne de deux méthodes : VDOT de Daniels (ta meilleure course : ${D.fmtKm(pred.from.distC)} km le ${dd(pred.from)}) et formule de Riegel. Sur 60 jours, allures téléphone corrigées. Le 20 km et le semi supposent des sorties longues régulières.</span></div>` : '<div class="note info">Pas encore assez de courses : relie intervals.icu ou importe ton historique dans Données.</div>'}
-      <div class="card"><b>Allure ${dist / 1000} km prédite, semaine par semaine</b>
-        <div class="bars">${est.map((e, i) => `<div class="col"><span>${D.fmtPace(e)}</span><div style="height:${isFinite(e) ? Math.round(15 + (maxS - e) / (maxS - minS) * 85) : 0}%;background:${i === est.length - 1 ? 'var(--hard)' : 'var(--forest)'}"></div></div>`).join('')}</div>
-        <span class="muted small">Plus la barre est haute, plus tu es rapide.</span></div>
+        <span class="muted small">C’est une estimation, pas un objectif : elle se calcule à partir de tes meilleures courses des 60 derniers jours (la meilleure : ${D.fmtKm(pred.from.distC)} km le ${dd(pred.from)}), avec deux méthodes classiques (VDOT de Daniels et formule de Riegel). Pas besoin de courir à fond pour la mesurer, mais un test ou une séance rapide la fait bouger. Le 20 km et le semi supposent des sorties longues régulières.</span></div>` : '<div class="note info">Pas encore assez de courses : relie intervals.icu ou importe ton historique dans Données.</div>'}
+      <div class="card"><b>Ton allure ${dist / 1000} km estimée, semaine après semaine</b>
+        <div class="bars">${est.map((e, i) => `<div class="col"><span>${D.fmtPace(e)}</span><div style="height:${isFinite(e) ? Math.round(15 + (maxS - e) / (maxS - minS) * 85) : 0}%;background:${i === est.length - 1 ? 'var(--hard)' : 'var(--forest)'}"></div><small class="dl">${esc(weeks[i].getDate() + '/' + (weeks[i].getMonth() + 1))}</small></div>`).join('')}</div>
+        <span class="muted small">Chaque barre = une semaine (date du dimanche), de la plus ancienne à gauche à cette semaine en orange. Plus la barre est haute, plus tu es rapide. Si elle baisse, ça ne veut pas dire que tu régresses : une bonne course est sortie des 60 derniers jours sans être remplacée. Un test ou un fractionné réussi la fait remonter.</span></div>
       <div class="card"><b>Kilomètres par semaine</b>
         <div class="bars" style="height:100px;position:relative">${kms.map((k) => `<div class="col"><span>${Math.round(k)}</span><div style="height:${Math.round(k / kmMax * 100)}%;background:${k >= g.minKm ? 'var(--lake)' : 'var(--lakelt)'}"></div></div>`).join('')}
         <div style="position:absolute;left:0;right:0;bottom:${g.minKm / kmMax * 100}%;border-top:2px dashed var(--btn)"></div></div>

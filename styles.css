@@ -136,3 +136,4 @@ pre.copy{white-space:pre-wrap;background:var(--card);border-radius:12px;padding:
 button.sess{width:100%;border:0;font:inherit;text-align:left;cursor:pointer}
 .sess .chev{color:var(--muted);font-size:20px}
 .dots{display:flex;gap:3px;justify-content:center;min-height:8px}
+.bars .col .dl{font-size:10px;color:var(--muted);margin-top:2px}

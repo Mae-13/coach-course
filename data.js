@@ -243,6 +243,25 @@ export function predictions(endDate = new Date(), list = cleanRuns(), days = 60)
   }
   return out;
 }
+// Fractionné : l'allure moyenne ne veut rien dire pour un record.
+const INTERVAL_NAME = /(^|\W)(fr|fraction\w*|30.?30|c[oô]tes?|\d+\s?x\s?\d+\w*)(\W|$)/i;
+// Records : meilleure course d'au moins la distance, ramenée à la distance (allure moyenne × distance).
+// Mêmes filtres que les prédictions (pas de tapis, pas de GPS fou).
+export function records(list = cleanRuns(), dists = [5000, 10000, 20000]) {
+  const all = list.filter((a) => a.distC >= 1600 && !a.trainer && !a.suspect).map((a) => vdot(a.distC, a.moving)).sort((x, y) => y - x);
+  const cap = all.length >= 5 ? all[2] * 1.06 : Infinity;
+  const out = {};
+  for (const T of dists) {
+    let best = null;
+    for (const a of list) {
+      if (a.distC < T * 0.98 || a.trainer || a.suspect || INTERVAL_NAME.test(a.name || '') || vdot(a.distC, a.moving) > cap) continue;
+      const t = a.moving * T / a.distC;
+      if (!best || t < best.time) best = { time: t, pace: t / (T / 1000), run: a };
+    }
+    out[T] = best;
+  }
+  return out;
+}
 // Allure 10 km actuelle (s/km), utilisée pour les allures d'entraînement.
 export function est10k(endDate = new Date(), list = cleanRuns()) {
   const p = predictions(endDate, list, 60);
