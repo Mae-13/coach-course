@@ -170,14 +170,19 @@ export function calibration() {
 // Si la Garmin a enregistré l'essentiel de la sortie, on garde la Garmin ; sinon le téléphone corrigé.
 export function cleanRuns() {
   const { factor } = calibration();
-  const drop = new Set(), suspect = new Set(), names = new Map();
+  const drop = new Set(), suspect = new Set(), names = new Map(), scale = new Map();
   for (const x of groups()) {
     const gDist = x.garmin.reduce((s, a) => s + a.distance, 0);
     if (gDist >= 0.85 * x.phone.distance / factor) {
       drop.add(x.phone.id);
       x.garmin.forEach((a) => names.set(a.id, x.phone.name));
       // Garmin nettement plus longue que le téléphone corrigé : distance douteuse.
-      if (gDist > 1.05 * x.phone.distance / factor) x.garmin.forEach((a) => suspect.add(a.id));
+      // Garmin nettement plus longue que le téléphone corrigé : aucun des deux n'est sûr,
+      // on prend la moyenne des deux mesures (et la sortie compte un peu moins dans les prédictions).
+      if (gDist > 1.05 * x.phone.distance / factor) {
+        const k = (gDist + x.phone.distance / factor) / 2 / gDist;
+        x.garmin.forEach((a) => { suspect.add(a.id); scale.set(a.id, k); });
+      }
     } else x.garmin.forEach((a) => drop.add(a.id));
   }
   return runs().filter((a) => !drop.has(a.id)).map((a) => {
@@ -185,7 +190,7 @@ export function cleanRuns() {
     // Choix faits à la main : « exclure » (bug GPS) ou « c'était bien moi » (on lui fait confiance).
     const ex = (state.runFlags || {})[a.id];
     const auto = suspect.has(a.id) || a.elapsed > 2 * a.moving + 600;
-    return { ...a, name: names.get(a.id) || a.name, distC: a.distance / corr, speed: a.distance / corr / a.moving, autoSuspect: auto, flag: ex || null, trusted: ex === 'ok', suspect: ex === 'out' || (auto && ex !== 'ok') };
+    return { ...a, name: names.get(a.id) || a.name, distC: a.distance / corr * (scale.get(a.id) || 1), speed: a.distance / corr * (scale.get(a.id) || 1) / a.moving, autoSuspect: auto, flag: ex || null, trusted: ex === 'ok', suspect: ex === 'out' || (auto && ex !== 'ok') };
   }).sort((a, b) => a.start < b.start ? -1 : 1);
 }
 
@@ -233,16 +238,18 @@ export const INTERVAL_NAME = /(^|\W)(fr|fraction\w*|30.?30|c[oô]tes?|\d+\s?x\s?
 export function predictions(endDate = new Date(), list = cleanRuns(), days = 120) {
   const end = endDate.getTime(), start = end - days * 864e5;
   // Écarte les efforts invraisemblables (GPS fou) : VDOT > 6 % au-dessus du 3e meilleur.
-  const all = list.filter((a) => a.distC >= 1600 && !a.trainer && !a.suspect).map((a) => vdot(a.distC, a.moving)).sort((x, y) => y - x);
+  const all = list.filter((a) => a.distC >= 1600 && !a.trainer && !a.autoSuspect).map((a) => vdot(a.distC, a.moving)).sort((x, y) => y - x);
   const cap = all.length >= 5 ? all[2] * 1.06 : Infinity;
-  const inWin = list.filter((a) => { const t = parseYmd(a.start.slice(0, 10)).getTime(); return t <= end && t >= start && a.distC >= 4000 && !a.trainer && !a.suspect && (a.trusted || !INTERVAL_NAME.test(a.name || '')); });
-  const eff = inWin.filter((a) => a.trusted || vdot(a.distC, a.moving) <= cap);
-  const outliers = inWin.filter((a) => !eff.includes(a));
+  const eff = list.filter((a) => { const t = parseYmd(a.start.slice(0, 10)).getTime(); return t <= end && t >= start && a.distC >= 4000 && !a.trainer && !INTERVAL_NAME.test(a.name || ''); });
+  const outliers = [];
   if (!eff.length) return null;
   // Pas de coupure nette : une course compte pleinement pendant 30 jours, puis perd 0,4 point de VDOT
   // par mois (la forme se perd doucement si on ne la confirme pas).
   const age = (a) => (end - parseYmd(a.start.slice(0, 10)).getTime()) / 864e5;
-  const adj = (a) => vdot(a.distC, a.moving) - 0.4 * Math.max(0, age(a) - 30) / 30;
+  // Fiabilité : on garde toutes les sorties, mais une sortie au gros écart téléphone / montre compte
+  // 1 point de moins, et une allure invraisemblable est ramenée au plafond moins 1 point.
+  const rel = (a) => { const v = vdot(a.distC, a.moving); return v > cap ? cap - 1 : a.autoSuspect ? v - 1 : v; };
+  const adj = (a) => rel(a) - 0.4 * Math.max(0, age(a) - 30) / 30;
   // Un test (nom contenant « test » ou « max ») compte double, mais ne remplace pas le calcul :
   // on fait la moyenne pondérée des 3 meilleurs efforts (jours différents), la meilleure pèse le plus.
   const isTest = (a) => /(^|\W)(test|max)(\W|$)/i.test(a.name || '');
@@ -279,7 +286,7 @@ export function records(list = cleanRuns(), dists = [5000, 10000, 20000]) {
   for (const T of dists) {
     let best = null;
     for (const a of list) {
-      if (a.distC < T * 0.98 || a.trainer || a.suspect || INTERVAL_NAME.test(a.name || '') || (!a.trusted && vdot(a.distC, a.moving) > cap)) continue;
+      if (a.distC < T * 0.98 || a.trainer || INTERVAL_NAME.test(a.name || '') || vdot(a.distC, a.moving) > cap) continue;
       const t = a.moving * T / a.distC;
       if (!best || t < best.time) best = { time: t, pace: t / (T / 1000), run: a };
     }
