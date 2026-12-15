@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-15.16';
+const APP_VERSION = '2026-12-15.17';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -248,6 +248,11 @@ const g = st().goals, goalTxt = g.phase === 2 ? '20 km à ' + D.fmtPace(g.pace20
       ${ui.editDay ? dayEditor(wk, sel) : ''}
       ${selS && selDate >= today ? '<span class="muted small" style="text-align:center">Astuce : tu peux aussi faire glisser une séance d’un jour à l’autre dans la bande du haut.</span>' : ''}
       ${D.runsOn(today, runs).length && !st().feedback['date:' + today] ? `<a class="btn" href="#ressenti/date:${today}">Noter mon ressenti</a>` : ''}
+      ${(() => { const todo = wk.sessions.filter((x) => x.date >= today && !D.runsOn(x.date, runs).length);
+        const unsent = st().icu ? todo.filter((x) => !st().sent[x.key]).length : 0;
+        const valid = weekCfg(mon).validated;
+        if (!todo.length || (valid && !unsent)) return valid ? '<span class="muted small" style="text-align:center">✓ Semaine validée' + (st().icu ? ', séances sur ta montre' : '') + '</span>' : '';
+        return `<button class="btn" data-act="send-week">${st().icu ? (valid ? 'Envoyer ' + unsent + ' séance(s) sur ma montre' : 'Valider ma semaine et l’envoyer sur ma montre') : 'Valider ma semaine'}</button>`; })()}
       <div class="between" style="margin-top:4px"><span class="label">Le reste de la semaine</span><span class="row" style="gap:14px"><a href="#planifier" style="font-weight:700;color:var(--forest);padding:8px 0;text-decoration:none">Planifier</a><a href="#ajouter" style="font-weight:700;color:#C2410C;padding:8px 0;text-decoration:none">+ Ajouter</a></span></div>
       ${[...next.map((x) => [x.date, 0, row(x)]), ...extras.filter((e) => e.date >= today && e.date !== selDate).map((e) => [e.date, 1, exRow(e)])].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1])).map((x) => x[2]).join('')}
       ${(() => { const pe = extras.filter((e) => e.date < today && e.date !== selDate); const items = [...past.map((x) => [x.date, 0, row(x)]), ...pe.map((e) => [e.date, 1, exRow(e)])].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1])); return items.length ? `<div class="label">Plus tôt cette semaine</div>${items.map((x) => x[2]).join('')}` : ''; })()}
@@ -545,8 +550,9 @@ $view.addEventListener('click', async (e) => {
   }
   if (act === 'day') { const i = Number(b.dataset.i); ui.cfg.days[i] = !ui.cfg.days[i]; if (ui.cfg.over) delete ui.cfg.over[i]; render(); }
   if (act === 'pick') { ui.cfg[b.dataset.f] = Number(b.dataset.v); render(); }
-  if (act === 'save-plan') {
-    const mon = ui.planMon, k = D.ymd(mon), cfg = { ...ui.cfg, validated: true };
+  if (act === 'save-plan' || act === 'send-week') {
+    const home = act === 'send-week';
+    const mon = home ? D.monday() : ui.planMon, k = D.ymd(mon), cfg = { ...(home ? weekCfg(mon) : ui.cfg), validated: true };
     D.update((s) => { s.plan.weeks[k] = cfg; });
     if (st().icu) {
       b.disabled = true; b.textContent = 'Envoi vers la montre…';
@@ -560,7 +566,7 @@ $view.addEventListener('click', async (e) => {
         toast('Semaine validée et envoyée : ' + sess.length + ' séance(s)');
       } catch (err) { toast('Semaine validée, mais envoi impossible : ' + err.message); }
     } else toast('Semaine validée');
-    location.hash = '#semaine';
+    if (home) render(); else location.hash = '#semaine';
   }
   if (act === 'send-one') {
     const s = findSession(b.dataset.key);
