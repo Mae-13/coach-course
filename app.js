@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-15.7';
+const APP_VERSION = '2026-12-15.8';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -71,6 +71,21 @@ const shapeHtml = (s) => '<div class="shape">' + shapeBars(s).map((b) => `<div s
 const tagClass = (s) => s.kind === 'quality' ? 'pill hard' : s.kind === 'long' ? 'pill lake' : 'pill';
 const sentMark = (s) => st().sent[s.key] ? ' ⌚' : '';
 
+// Jauge en anneau : km faits sur l'objectif, km restants au centre.
+function ring(done, goal, { dark = false, size = 104, label = 'faits' } = {}) {
+  const r = 42, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, done / goal));
+  const ok = done >= goal - 0.5, track = dark ? 'rgba(255,255,255,.16)' : '#E2E1D8';
+  const col = ok ? '#7BC6A4' : '#FC5A1E', ink = dark ? 'var(--onforest)' : 'var(--ink)';
+  return `<svg class="ring" width="${size}" height="${size}" viewBox="0 0 100 100" role="img" aria-label="${D.fmtKm(done * 1000)} km ${label} sur ${goal}">
+    <circle cx="50" cy="50" r="${r}" fill="none" stroke="${track}" stroke-width="9"/>
+    <circle cx="50" cy="50" r="${r}" fill="none" stroke="${col}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 50 50)"/>
+    <text x="50" y="50" text-anchor="middle" font-family="Archivo,sans-serif" font-weight="800" font-size="24" fill="${ink}">${D.fmtKm(done * 1000, done < 10 ? 1 : 0)}</text>
+    <text x="50" y="67" text-anchor="middle" font-size="11" fill="${dark ? 'var(--sub)' : 'var(--muted,#6B7069)'}">/ ${goal} km</text></svg>`;
+}
+const FOCUS = { '30/30': 'la vitesse, avec du 30/30', 'Côtes': 'la force, avec des côtes', '1 min et 400 m': 'la vitesse, sur 1 min et 400 m', 'Seuil': 'le seuil : tenir une allure soutenue longtemps', 'Allure 10 km': 'ton allure objectif sur 10 km', 'Allure 20 km': 'ton allure objectif sur 20 km' };
+const blockText = (pr) => `En ce moment, on travaille ${FOCUS[pr.block] || pr.blockLabel.toLowerCase()}.`;
+const blockWeek = (pr) => `Semaine ${pr.lvl + 1} sur 4 de ce bloc${pr.light ? ' : semaine plus légère pour récupérer' : ''}.`;
+
 // ---------- écrans ----------
 function dayEditor(wk, day) {
   const pr = wk.pr, cur = wk.sessions.find((x) => x.day === day);
@@ -85,6 +100,25 @@ function dayEditor(wk, day) {
     ${[5, 7, 10].map((km) => opt('e', km, 'Footing ' + km + ' km', 'Facile, tu dois pouvoir parler', cur && cur.kind === 'easy' && Math.round(cur.km) === km)).join('')}
     ${opt('r', 0, 'Repos', 'Pas de course ce jour-là', !cur)}
     <span class="muted small">Les autres jours ne bougent pas. Pour tout recalculer (jours, volume), passe par Planifier.</span></div>`;
+}
+
+// Détail des km comptés cette semaine : chaque course, sa source, et les doublons écartés.
+function kmDetail(mon, runs) {
+  const a = D.ymd(mon), b = D.ymd(D.addDays(mon, 7)), inW = (r) => r.start.slice(0, 10) >= a && r.start.slice(0, 10) < b;
+  const kept = new Map(runs.filter(inW).map((r) => [r.id, r]));
+  const all = D.runs().filter(inW);
+  const { factor } = D.calibration();
+  const src = (r) => r.device === 'phone' ? 'téléphone' : 'Garmin';
+  const line = (r) => { const k = kept.get(r.id);
+    return `<div class="kmrow ${k ? '' : 'off'}"><span>${esc(D.dayLabel(D.parseYmd(r.start.slice(0, 10))))}</span><span style="flex:1">${esc(r.name || 'Course')} <span class="sub">· ${src(r)}${r.trainer ? ', tapis' : ''}</span></span><b>${k ? D.fmtKm(k.distC) + ' km' : 'doublon'}</b></div>`
+      + (k && r.device === 'phone' && factor > 1.001 ? `<div class="kmrow sub" style="padding-top:0">mesuré ${D.fmtKm(r.distance)} km par le téléphone, ramené à l’échelle Garmin (−${Math.round((1 - 1 / factor) * 100)} %)</div>` : '');
+  };
+  const ex = st().extras.filter((e) => e.date >= a && e.date < b && e.km);
+  return `<div class="kmdetail"><b>Ce qui compte cette semaine</b>
+    ${all.map(line).join('') || '<span class="sub">Aucune course trouvée pour l’instant.</span>'}
+    ${ex.map((e) => `<div class="kmrow"><span>${esc(D.dayLabel(D.parseYmd(e.date)))}</span><span style="flex:1">${esc(e.type)} <span class="sub">· ajoutée par toi</span></span><b>${D.fmtKm(e.km * 1000)} km</b></div>`).join('')}
+    <span class="sub">Une course qui manque ? ${st().icu ? `Dernière synchro intervals.icu : ${st().lastSync ? esc(new Date(st().lastSync).toLocaleString('fr-FR', { weekday: 'short', hour: '2-digit', minute: '2-digit' })) : 'jamais'}.` : 'Relie intervals.icu dans Données.'}</span>
+    ${st().icu ? '<button class="btn small" data-act="sync-now">Synchroniser maintenant</button>' : ''}</div>`;
 }
 
 function moveChooser(wk, sel, mon, today, runs) {
@@ -128,12 +162,19 @@ function viewSemaine() {
   };
   const exRow = (e) => `<div class="sess"><span class="when">${esc(D.dayNameOf(D.parseYmd(e.date)).slice(0, 3))} ${D.parseYmd(e.date).getDate()}</span><span class="bar" style="background:${C.COLORS.extra}"></span><span style="flex:1"><span class="t" style="display:block">${esc(e.type)}</span><span class="d">${e.km ? D.fmtKm(e.km * 1000) + ' km · ' : ''}ajoutée par toi</span></span><button class="x" data-act="del-extra" data-i="${st().extras.indexOf(e)}" aria-label="Supprimer cette séance">×</button></div>`;
   const kmTot = kmDone;
+const g = st().goals, goalTxt = g.phase === 2 ? '20 km à ' + D.fmtPace(g.pace20) : '10 km à ' + D.fmtPace(g.pace10);
+  const left = Math.max(0, g.minKm - kmTot);
   return `<section class="hero">
-      <div class="between"><span class="sub">${esc(wk.pr.blockLabel)} · sem. ${wk.pr.lvl + 1}/4 · ${D.fmtKm(kmTot * 1000)} / ${st().goals.minKm} km</span><a class="pill lake" href="#plan">${st().goals.phase === 2 ? '20 km à ' + D.fmtPace(st().goals.pace20) : '10 km à ' + D.fmtPace(st().goals.pace10)} ›</a></div>
-      <h1>Ma semaine</h1><div class="week">${dayHtml}</div>
+      <div class="between"><h1>Ma semaine</h1><a class="goalbtn" href="#plan" aria-label="Mon objectif : ${esc(goalTxt)} par km"><span aria-hidden="true">🎯</span><b>${esc(goalTxt)}</b><span aria-hidden="true">›</span></a></div>
+      <div class="row" style="gap:16px;align-items:center"><button class="ringbtn" data-act="km-detail" aria-expanded="${!!ui.kmDetail}" aria-label="Voir le détail des km">${ring(kmTot, g.minKm, { dark: true })}</button>
+        <div style="flex:1;display:flex;flex-direction:column;gap:4px"><b style="font-size:17px">${left > 0.05 ? 'Encore ' + D.fmtKm(left * 1000) + ' km' : 'Objectif de la semaine atteint'}</b>
+          <span class="sub">${left > 0.05 ? 'pour tes ' + g.minKm + ' km de la semaine' : D.fmtKm(kmTot * 1000) + ' km faits, bravo'}</span>
+          <a class="sub" href="#plan" style="text-decoration:none;margin-top:4px">${esc(blockText(wk.pr))} ${esc(blockWeek(wk.pr))} ›</a></div></div>
+      ${ui.kmDetail ? kmDetail(mon, runs) : ''}
+      <div class="week">${dayHtml}</div>
     </section>
     <section class="pad">
-      ${wk.notes.map((n) => `<div class="note warn">${esc(n)}</div>`).join('')}
+      ${wk.notes.filter((n) => !/^Il manque/.test(n)).map((n) => `<div class="note ${/Douleur|chargée|Attention/.test(n) ? 'warn' : 'info'}">${esc(n)}</div>`).join('')}
       ${!st().icu ? `<div class="note info">Relie intervals.icu dans l’onglet <a href="#donnees">Données</a> : tes courses Garmin arrivent seules et tes séances partent sur la montre.</div>` : ''}
       <div class="between"><span class="label">${selDate === today ? 'Aujourd’hui · ' : ''}${esc(D.dayLabel(D.addDays(mon, sel)))}</span>${selS && selDate >= today && !D.runsOn(selDate, runs).length ? '' : `<button class="pill lake" style="border:0;cursor:pointer" data-act="edit-day">${ui.editDay ? 'Fermer' : 'Ajouter une séance'}</button>`}</div>
       ${selS ? card(selS) : `<div class="card"><span class="muted">${D.runsOn(selDate, runs).length ? 'Course faite ce jour-là, hors plan.' : 'Repos ce jour-là. Touche « Ajouter une séance » si tu veux courir ce jour-là.'}</span></div>`}
@@ -203,19 +244,30 @@ function viewPlanifier() {
   const target = ui.planMon || (ui.planMon = D.ymd(new Date()) === D.ymd(last) ? D.addDays(D.monday(), 7) : D.monday());
   const cfg = ui.cfg || (ui.cfg = structuredClone(weekCfg(target)));
   const wk = week(target, cfg);
-  const pct = Math.min(100, Math.round(wk.km / st().goals.minKm * 100));
-  const ok = wk.km >= st().goals.minKm - 0.5;
   const qDay = wk.sessions.find((s) => s.kind === 'quality'), lDay = wk.sessions.find((s) => s.kind === 'long');
   const opts = (list, field, cur) => list.map((o, i) => `<button class="opt" data-act="pick" data-f="${field}" data-v="${i}" aria-pressed="${cur === i}"><span class="radio"></span><span style="flex:1"><span class="t">${esc(o.title)}</span><span class="d">${D.fmtDur(o.secs)} · ${D.fmtKm(o.km * 1000)} km · ${esc(o.tag)}</span></span>${o.rec ? '<span class="pill lake">Conseillé</span>' : ''}</button>`).join('');
+  const today = D.ymd(new Date());
+  const runs = D.cleanRuns();
+  const doneKm = (k) => D.runsOn(k, runs).reduce((t, r) => t + r.distC, 0) / 1000;
+  const kmPlan = D.weekKm(target, runs) / 1000 + wk.sessions.filter((x) => x.date >= today && !doneKm(x.date)).reduce((t, x) => t + x.km, 0);
+  const okPlan = kmPlan >= st().goals.minKm - 0.5;
+  const plan = [0, 1, 2, 3, 4, 5, 6].map((i) => {
+    const x0 = wk.sessions.find((s) => s.day === i), k = D.ymd(D.addDays(target, i)), dk = doneKm(k);
+    if (dk && k <= today) return `<div class="pday"><span class="when">${esc(D.dayN(i).slice(0, 3))} ${D.addDays(target, i).getDate()}</span><span class="bar" style="background:#7BC6A4"></span><span style="flex:1"><b>Fait ✓</b><span class="d">${D.fmtKm(dk * 1000)} km</span></span></div>`;
+    const x = x0;
+    return `<div class="pday ${x ? '' : 'off'}"><span class="when">${esc(D.dayN(i).slice(0, 3))} ${D.addDays(target, i).getDate()}</span><span class="bar" style="background:${x ? kindColor(x) : 'transparent'}"></span><span style="flex:1">${x ? `<b>${esc(x.title)}</b><span class="d">${D.fmtKm(x.km * 1000)} km${x.mine ? ' · choisi par toi' : ''}</span>` : `<span class="d">${k < today ? 'passé' : 'repos'}</span>`}</span></div>`;
+  }).join('');
   return `<section class="top"><a class="back" href="#semaine">‹ Ma semaine</a><h1>Planifier ma semaine</h1>
-      <span class="muted">Semaine du ${esc(D.shortDate(target).replace(/\.$/, ''))}. Touche les jours où tu peux courir.</span></section>
+      <span class="muted">Semaine du ${esc(D.shortDate(target).replace(/\.$/, ''))}. En 3 étapes, le coach fait le reste.</span></section>
     <section class="pad">
+      <div class="pstep"><span class="num">1</span><span><b>Quand peux-tu courir ?</b><span class="d">Touche les jours où tu es dispo. Le coach y range ses séances.</span></span></div>
       <div class="days">${[0, 1, 2, 3, 4, 5, 6].map((i) => `<button data-act="day" data-i="${i}" aria-pressed="${cfg.days[i]}"><span>${D.dayL(i)}</span><small>${D.addDays(target, i).getDate()}</small></button>`).join('')}</div>
-      <div class="card" style="flex-direction:row;align-items:center;padding:12px"><div class="gauge"><div style="width:${pct}%;background:${ok ? 'var(--forest)' : 'var(--btn)'}"></div></div><b class="small">${D.fmtKm(wk.km * 1000, 0)} km · minimum ${st().goals.minKm}</b></div>
-      ${wk.notes.map((n) => `<div class="note warn">${esc(n)}</div>`).join('')}
-      ${qDay ? `<div class="between"><b>Séance de qualité</b><span class="muted small">${esc(D.dayN(qDay.day))}</span></div>${opts(wk.pr.qual, 'quality', cfg.quality)}` : ''}
-      ${lDay ? `<div class="between"><b>Sortie longue</b><span class="muted small">${esc(D.dayN(lDay.day))}</span></div>${opts(wk.pr.longs, 'long', cfg.long)}` : ''}
-      <div class="label">Le reste : ${esc(wk.sessions.filter((s) => s.kind === 'easy').map((s) => D.dayN(s.day) + ' ' + D.fmtKm(s.km * 1000, 0) + ' km').join(', ') || 'aucun footing')}</div>
+      ${qDay || lDay ? `<div class="pstep"><span class="num">2</span><span><b>Choisis ${qDay && lDay ? 'tes deux séances clés' : 'ta séance clé'}</b><span class="d">Le reste de la semaine, ce sont des footings faciles.</span></span></div>` : ''}
+      ${qDay ? `<div class="label" style="margin:0">Fractionné · ${esc(D.dayN(qDay.day).toLowerCase())}</div>${opts(wk.pr.qual, 'quality', cfg.quality)}` : ''}
+      ${lDay ? `<div class="label" style="margin:0">Sortie longue · ${esc(D.dayN(lDay.day).toLowerCase())}</div>${opts(wk.pr.longs, 'long', cfg.long)}` : ''}
+      <div class="pstep"><span class="num">${qDay || lDay ? 3 : 2}</span><span><b>Ta semaine</b><span class="d">Vérifie, puis valide. Tu pourras encore déplacer chaque séance depuis l’accueil.</span></span></div>
+      <div class="card" style="gap:6px"><div class="row" style="gap:14px;align-items:center">${ring(kmPlan, st().goals.minKm, { size: 76, label: 'faits et prévus' })}<span class="small">${okPlan ? '<b>Avec ce plan, ton minimum est atteint.</b>' : '<b>Avec ce plan, il manque ' + D.fmtKm((st().goals.minKm - kmPlan) * 1000, 0) + ' km.</b> Ajoute un jour ou choisis une option plus longue.'} <span class="muted">Km déjà faits compris.</span></span></div>${plan}</div>
+      ${wk.notes.filter((n) => !/^Il manque/.test(n)).map((n) => `<div class="note ${/Douleur|chargée|Attention/.test(n) ? 'warn' : 'info'}">${esc(n)}</div>`).join('')}
       <button class="btn" data-act="save-plan">${st().icu ? 'Valider et envoyer sur ma montre' : 'Valider ma semaine'}</button>
     </section>`;
 }
@@ -452,6 +504,8 @@ $view.addEventListener('click', async (e) => {
     render();
   }
   if (act === 'sel-day') { if (dragJustEnded) return; ui.sel = Number(b.dataset.i); ui.editDay = false; ui.moving = false; render(); }
+  if (act === 'km-detail') { ui.kmDetail = !ui.kmDetail; render(); }
+  if (act === 'sync-now') { await doSync(b); }
   if (act === 'edit-day') { ui.editDay = !ui.editDay; ui.moving = false; render(); }
   if (act === 'set-day') {
     const day = Number(b.dataset.d), t = b.dataset.t, v = Number(b.dataset.v);
@@ -602,15 +656,17 @@ async function doSync(btn) {
   if (btn) { btn.disabled = true; btn.textContent = 'Synchronisation…'; }
   try {
     const r = await I.sync();
-    toast((r.added ? r.added + ' nouvelle(s) course(s)' : 'Déjà à jour') + (r.skipped ? ' · ' + r.skipped + ' venue(s) de Strava ignorée(s)' : ''));
-  } catch (err) { toast(err.message); }
+    if (btn || r.added) toast((r.added ? r.added + ' nouvelle(s) course(s)' : 'Déjà à jour') + (r.skipped ? ' · ' + r.skipped + ' venue(s) de Strava ignorée(s)' : ''));
+  } catch (err) { if (btn) toast(err.message); }
   render();
 }
 
 // ---------- démarrage ----------
 (function start() {
   render();
-  if (st().icu && (!st().lastSync || Date.now() - Date.parse(st().lastSync) > 3 * 3600e3)) doSync(null);
+  const autoSync = () => { if (st().icu && (!st().lastSync || Date.now() - Date.parse(st().lastSync) > 10 * 60e3)) doSync(null); };
+  autoSync();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoSync(); });
 })();
 
 // Mises à jour : le service worker vérifie à chaque ouverture et quand l'appli revient au premier plan.

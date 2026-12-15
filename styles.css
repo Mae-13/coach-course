@@ -111,3 +111,23 @@ pre.copy{white-space:pre-wrap;background:var(--card);border-radius:12px;padding:
 .day[data-has="1"]{touch-action:none}
 .day.dragging{opacity:.45;transform:scale(.92)}
 .day.drop{outline:3px dashed #FC5A1E;outline-offset:2px}
+.goalbtn{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;background:var(--lakelt);color:var(--forest);text-decoration:none;border-radius:99px;padding:7px 12px;font-size:13px}
+.goalbtn span:first-child{font-weight:500;opacity:.8}
+.goalbtn b{font-weight:800}
+.ring{flex:none}
+.pstep{display:flex;gap:12px;align-items:flex-start;margin-top:6px}
+.pstep .num{flex:none;width:28px;height:28px;border-radius:99px;background:var(--forest);color:var(--onforest);display:grid;place-items:center;font-weight:800;font-size:14px}
+.pstep b{display:block}
+.pstep .d,.pday .d{display:block;color:var(--muted,#6B7069);font-size:13px}
+.pday{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid #EEEDE6}
+.pday .when{width:52px;font-size:13px;color:var(--muted,#6B7069)}
+.pday .bar{width:4px;align-self:stretch;border-radius:4px}
+.pday.off .when{opacity:.6}
+.ringbtn{background:none;border:0;padding:0;cursor:pointer;border-radius:99px}
+.kmdetail{background:rgba(255,255,255,.08);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:6px;font-size:13px}
+.kmrow{display:flex;gap:8px;align-items:baseline}
+.kmrow>span:first-child{width:62px;flex:none;color:var(--sub)}
+.kmrow.off{opacity:.55}
+.kmrow.sub{padding-left:70px;font-size:12px}
+.hero h1{font-size:28px;white-space:nowrap}
+.goalbtn{padding:8px 12px}
