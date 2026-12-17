@@ -108,10 +108,10 @@ function quality(type, lvl, pc, trim = 1) {
 function easy(km, pc, strides) {
   const s = {
     kind: 'easy', tag: 'Facile', title: 'Footing ' + km + ' km' + (strides ? ' + lignes droites' : ''),
-    why: strides ? 'Endurance de base, plus 4 × 20 s rapides et relâchées à la fin pour la foulée.' : 'Endurance de base, à une allure où tu peux parler.',
+    why: strides ? 'Endurance de base, plus 5 × 20 s rapides et relâchées à la fin : de la vitesse sans fatigue, et un footing moins monotone.' : 'Endurance de base, à une allure où tu peux parler.',
     steps: [{ kind: 'easy', t: 'Footing ' + km + ' km', d: 'Tu dois pouvoir parler', dist: km * 1000, pace: pc.easy }],
   };
-  if (strides) s.steps.push({ kind: 'work', t: '4 lignes droites', d: '20 s rapides et relâchées, 1 min en marchant entre', secs: 20, reps: 4, pace: pc.vma, recSecs: 60 });
+  if (strides) s.steps.push({ kind: 'work', stride: true, t: '5 lignes droites', d: '20 s rapides mais relâchées (pas un sprint), 1 min de trot entre. Elles s’enchaînent seules sur la montre.', secs: 20, reps: 5, pace: pc.vma * 0.91, recSecs: 60 });
   return finish(s);
 }
 
@@ -175,9 +175,9 @@ export function proposals(state, mon, ctx) {
   // (ailleurs, il y a déjà une grosse séance dans la semaine).
   const goalLong = block === T.MINUTE && lvl !== 3;
   const longs = state.goals.phase === 2
-    ? (goalLong ? [{ ...long(L, pc, 'goal', goalKm), rec: true }, long(L, pc, 'normal'), long(Math.max(8, L - 3), pc, 'accel')]
-      : [{ ...long(L, pc, 'normal'), rec: true }, long(L, pc, 'goal', Math.min(goalKm, 6)), long(Math.max(8, L - 3), pc, 'accel')])
-    : [{ ...long(L, pc, 'normal'), rec: true }, long(Math.max(8, L - 3), pc, 'accel'), L + 2 <= state.goals.longKm ? long(L + 2, pc, 'slow') : long(Math.max(8, L - 5), pc, 'normal')];
+    ? (goalLong ? [{ ...long(L, pc, 'goal', goalKm), rec: true }, long(L, pc, 'normal'), long(L, pc, 'slow')]
+      : [{ ...long(L, pc, 'normal'), rec: true }, long(L, pc, 'goal', Math.min(goalKm, 6)), long(L, pc, 'slow')])
+    : [{ ...long(L, pc, 'normal'), rec: true }, long(L, pc, 'slow'), L + 2 <= state.goals.longKm ? long(L + 2, pc, 'slow') : long(Math.max(8, L - 5), pc, 'normal')];
   return { w, phase, block: NAMES[block], blockLabel: phase.labels[bi], bi, lvl, light: lvl === 3, qual, longs, notes, pc };
 }
 
@@ -244,7 +244,7 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
   if (nEasy) {
     const each = Math.min(10, Math.max(5, Math.round(need / nEasy)));
     const hasStrides = out.some((x) => x.kind === 'easy');
-    rest.slice(0, nEasy).forEach((d, i) => out.push({ ...easy(each, pr.pc, i === 0 && !hasStrides), day: d }));
+    rest.slice(0, nEasy).forEach((d, i) => out.push({ ...easy(each, pr.pc, i < 2 && !hasStrides), day: d }));
   }
   out.sort((a, b) => a.day - b.day);
   out.forEach((s) => { s.date = ymd(addDays(mon, s.day)); });
@@ -379,11 +379,13 @@ function durTxt(st) {
 }
 const pp = (sec) => fmtPace(sec) + '/km';
 // Fractions courtes (≤ 1 min) : marge plus large côté rapide, l'allure sur 30 s varie beaucoup (GPS, relances).
-export function shortRep(st) { return st.kind === 'work' && st.dist == null && st.secs && st.secs <= 60; }
+// Zone des fractions courtes (≤ 1 min, hors lignes droites) : de −7,5 % à +1,2 % (ex. 5:30-6:00 pour 5:56), choix de Maé.
+export function shortRep(st) { return st.kind === 'work' && !st.stride && st.dist == null && st.secs && st.secs <= 60; }
+export const SHORT_TOL = [0.075, 0.012];
 function target(st, tol = 0.03) {
   if (st.kind === 'hill') return '';
-  const fast = shortRep(st) ? 0.06 : tol;
-  return ' ' + pp(st.pace * (1 - fast)) + '-' + pp(st.pace * (1 + tol)) + ' Pace';
+  const [fast, slow] = shortRep(st) ? SHORT_TOL : [tol, tol];
+  return ' ' + pp(st.pace * (1 - fast)) + '-' + pp(st.pace * (1 + slow)) + ' Pace';
 }
 
 // Syntaxe des entraînements intervals.icu (envoyés ensuite sur la montre Garmin).

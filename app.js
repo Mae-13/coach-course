@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-17.18';
+const APP_VERSION = '2026-12-17.19';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -247,12 +247,14 @@ function longHtml(date, dd, planned) {
     <span class="muted small" style="text-align:center">km · zone visée ${f(lo)}–${f(hi)}/km</span>${hrHtml}</div>`;
 }
 
+// Clé du ressenti déjà noté pour ce jour (quelle que soit la façon dont il a été noté), sinon null.
+function fbOn(date) { return Object.entries(st().feedback).find(([, v]) => v && v.date === date)?.[0] || null; }
 // Zone d'allure visée sur les fractions (la même que celle envoyée sur la montre).
 function zoneOf(s) {
   const w = (s.steps || []).find((x) => ['work', 'tempo', 'goal'].includes(x.kind) && x.pace);
   if (!w) return null;
   const tol = w.kind === 'goal' ? 0.015 : 0.03;
-  return [Math.round(w.pace * (1 - (C.shortRep(w) ? 0.06 : tol))), Math.round(w.pace * (1 + tol)), w.t, w.dist != null ? null : w.secs || null, w.dist ?? null, Math.round(w.pace)];
+  return [Math.round(w.pace * (1 - (C.shortRep(w) ? C.SHORT_TOL[0] : tol))), Math.round(w.pace * (1 + (C.shortRep(w) ? C.SHORT_TOL[1] : tol))), w.t, w.dist != null ? null : w.secs || null, w.dist ?? null, Math.round(w.pace)];
 }
 // Allure de chaque fraction, comparée à la zone visée.
 function fracHtml(date, dd, planned) {
@@ -301,10 +303,10 @@ function fracHtml(date, dd, planned) {
     const pc = C.paces(currentP(), st().goals.pace10, st().goals.pace20);
     const len = ref.dist ? ref.dist / pc.i1 * 1000 : ref.secs;
     const pz = len <= 45 ? pc.vma : len <= 150 ? pc.i1 : len <= 360 ? pc.p1k : pc.seuil;
-    zone = [Math.round(pz * (len <= 60 ? 0.94 : 0.97)), Math.round(pz * 1.03), '', null, null, Math.round(pz)]; guessed = true;
+    zone = [Math.round(pz * (len <= 60 ? 1 - C.SHORT_TOL[0] : 0.97)), Math.round(pz * (len <= 60 ? 1 + C.SHORT_TOL[1] : 1.03)), '', null, null, Math.round(pz)]; guessed = true;
   }
   // Zones mémorisées avant l'élargissement des fractions courtes : même marge côté rapide.
-  if (zone && !guessed && ref.secs && ref.secs <= 60 && zone[5]) zone = [Math.min(zone[0], Math.round(zone[5] * 0.94)), ...zone.slice(1)];
+  if (zone && !guessed && ref.secs && ref.secs <= 60 && zone[5]) zone = [Math.round(zone[5] * (1 - C.SHORT_TOL[0])), Math.round(zone[5] * (1 + C.SHORT_TOL[1])), ...zone.slice(2)];
   const pace = reps.map((x) => x.secs / x.dist * 1000);
   const srt = [...pace].sort((a, b) => a - b), med = srt.length % 2 ? srt[(srt.length - 1) / 2] : (srt[srt.length / 2 - 1] + srt[srt.length / 2]) / 2;
   const sd = Math.sqrt(pace.reduce((t, p) => t + (p - med) ** 2, 0) / pace.length);
@@ -420,7 +422,7 @@ const g = st().goals, goalTxt = g.phase === 2 ? '20 km à ' + D.fmtPace(g.pace20
       ${ui.moving && selS ? moveChooser(wk, sel, mon, today, runs) : ''}
       ${ui.editDay ? dayEditor(wk, sel) : ''}
       ${selS && selDate >= today ? '<span class="muted small" style="text-align:center">Astuce : tu peux aussi faire glisser une séance d’un jour à l’autre dans la bande du haut.</span>' : ''}
-      ${D.runsOn(today, runs).length && !st().feedback['date:' + today] ? `<a class="btn" href="#ressenti/date:${today}">Noter mon ressenti</a>` : ''}
+      ${D.runsOn(today, runs).length ? (fbOn(today) ? `<a class="muted small" style="text-align:center" href="#ressenti/${esc(fbOn(today))}">Ressenti noté ✓ (toucher pour modifier)</a>` : `<a class="btn" href="#ressenti/date:${today}">Noter mon ressenti</a>`) : ''}
       ${(() => { const todo = wk.sessions.filter((x) => x.date >= today && !D.runsOn(x.date, runs).length);
         const unsent = st().icu ? todo.filter((x) => !st().sent[x.key]).length : 0;
         const valid = weekCfg(mon).validated;
@@ -455,7 +457,7 @@ function viewSeance(key) {
       <div class="note">Pourquoi celle-ci : ${esc(s.why)} Si une douleur atteint 3/5, passe en trot et note-le.</div>
       ${st().icu ? `<button class="btn" data-act="send-one" data-key="${esc(key)}">${st().sent[key] ? 'Renvoyer sur ma montre' : 'Envoyer sur ma montre'}</button>${st().sent[key] ? '<span class="muted small">Envoyée ✓ Elle apparaît dans Garmin Connect, puis sur la montre à la prochaine synchro (Entraînement > Exercices programmés).</span>' : ''}`
         : `<button class="btn" data-act="copy-garmin" data-key="${esc(key)}">Copier pour Garmin Connect</button><span class="muted small">Relie intervals.icu (onglet Données) pour l’envoyer directement sur ta montre.</span>`}
-      <a class="btn ghost" href="#ressenti/${done ? 'act:' + esc(done.id) : esc(key)}">${done ? 'Noter mon ressenti' : 'J’ai terminé, noter mon ressenti'}</a>
+      ${(() => { const k = done ? 'act:' + done.id : key; return st().feedback[k] ? `<a class="muted small" style="text-align:center" href="#ressenti/${esc(k)}">Ressenti noté ✓ (toucher pour modifier)</a>` : `<a class="btn ghost" href="#ressenti/${esc(k)}">${done ? 'Noter mon ressenti' : 'J’ai terminé, noter mon ressenti'}</a>`; })()}
       <details><summary class="muted">Voir la séance en texte</summary><pre class="copy">${esc(st().icu ? C.icuText(s) : C.garminText(s))}</pre></details>
     </section>`;
 }
