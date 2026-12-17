@@ -378,9 +378,12 @@ function durTxt(st) {
   return m && s ? m + 'm' + s : m ? m + 'm' : s + 's';
 }
 const pp = (sec) => fmtPace(sec) + '/km';
+// Fractions courtes (≤ 1 min) : marge plus large côté rapide, l'allure sur 30 s varie beaucoup (GPS, relances).
+export function shortRep(st) { return st.kind === 'work' && st.dist == null && st.secs && st.secs <= 60; }
 function target(st, tol = 0.03) {
   if (st.kind === 'hill') return '';
-  return ' ' + pp(st.pace * (1 - tol)) + '-' + pp(st.pace * (1 + tol)) + ' Pace';
+  const fast = shortRep(st) ? 0.06 : tol;
+  return ' ' + pp(st.pace * (1 - fast)) + '-' + pp(st.pace * (1 + tol)) + ' Pace';
 }
 
 // Syntaxe des entraînements intervals.icu (envoyés ensuite sur la montre Garmin).

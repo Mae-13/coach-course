@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-17.16';
+const APP_VERSION = '2026-12-17.17';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -252,7 +252,7 @@ function zoneOf(s) {
   const w = (s.steps || []).find((x) => ['work', 'tempo', 'goal'].includes(x.kind) && x.pace);
   if (!w) return null;
   const tol = w.kind === 'goal' ? 0.015 : 0.03;
-  return [Math.round(w.pace * (1 - tol)), Math.round(w.pace * (1 + tol)), w.t, w.dist != null ? null : w.secs || null, w.dist ?? null, Math.round(w.pace)];
+  return [Math.round(w.pace * (1 - (C.shortRep(w) ? 0.06 : tol))), Math.round(w.pace * (1 + tol)), w.t, w.dist != null ? null : w.secs || null, w.dist ?? null, Math.round(w.pace)];
 }
 // Allure de chaque fraction, comparée à la zone visée.
 function fracHtml(date, dd, planned) {
@@ -292,7 +292,7 @@ function fracHtml(date, dd, planned) {
       if (!a.length || !b.length) break;
       c1 = a.reduce((t, p) => t + p, 0) / a.length; c2 = b.reduce((t, p) => t + p, 0) / b.length;
     }
-    if (c2 - c1 > c1 * 0.08) reps = reps.filter((x) => Math.abs(pz(x) - c1) <= Math.abs(pz(x) - c2));
+    if (c2 - c1 > c1 * 0.2) reps = reps.filter((x) => Math.abs(pz(x) - c1) <= Math.abs(pz(x) - c2));
   }
   if (!reps.length) return '';
   // Pas de séance envoyée ce jour-là : on reprend l'allure que le coach donnerait aujourd'hui pour ce format.
@@ -301,8 +301,10 @@ function fracHtml(date, dd, planned) {
     const pc = C.paces(currentP(), st().goals.pace10, st().goals.pace20);
     const len = ref.dist ? ref.dist / pc.i1 * 1000 : ref.secs;
     const pz = len <= 45 ? pc.vma : len <= 150 ? pc.i1 : len <= 360 ? pc.p1k : pc.seuil;
-    zone = [Math.round(pz * 0.97), Math.round(pz * 1.03), '', null, null, Math.round(pz)]; guessed = true;
+    zone = [Math.round(pz * (len <= 60 ? 0.94 : 0.97)), Math.round(pz * 1.03), '', null, null, Math.round(pz)]; guessed = true;
   }
+  // Zones mémorisées avant l'élargissement des fractions courtes : même marge côté rapide.
+  if (zone && !guessed && ref.secs && ref.secs <= 60 && zone[5]) zone = [Math.min(zone[0], Math.round(zone[5] * 0.94)), ...zone.slice(1)];
   const pace = reps.map((x) => x.secs / x.dist * 1000);
   const srt = [...pace].sort((a, b) => a - b), med = srt.length % 2 ? srt[(srt.length - 1) / 2] : (srt[srt.length / 2 - 1] + srt[srt.length / 2]) / 2;
   const sd = Math.sqrt(pace.reduce((t, p) => t + (p - med) ** 2, 0) / pace.length);
