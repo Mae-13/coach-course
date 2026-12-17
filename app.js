@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-17.8';
+const APP_VERSION = '2026-12-17.9';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -42,7 +42,7 @@ function ctx() {
     if (D.HARD_NAME.test(r.name || '') || (r.distC >= 3000 && isFinite(P) && r.moving / r.distC * 1000 < P * 1.02)) o.hard = true;
   }
   // Corrections faites à la main sur une journée courue (type, km).
-  for (const [k, f] of Object.entries(st().dayFix || {})) {
+  for (const [k, f] of Object.entries(D.fixes(runs))) {
     const o = done[k] || (done[k] = { km: 0, hard: false });
     if (f.km != null) o.km = f.km;
     if (f.kind) { o.hard = f.kind === 'quality'; o.long = f.kind === 'long'; }
@@ -155,7 +155,7 @@ function kmDetail(mon, runs) {
   const ex = st().extras.filter((e) => e.date >= a && e.date < b && e.km);
   return `<div class="kmdetail"><b>Ce qui compte cette semaine</b>
     ${all.map(line).join('') || '<span class="sub">Aucune course trouvée pour l’instant.</span>'}
-    ${Object.entries(st().dayFix || {}).filter(([k, f]) => k >= a && k < b && f.km != null).map(([k, f]) => `<div class="kmrow"><span>${esc(D.dayLabel(D.parseYmd(k)))}</span><span style="flex:1">Total corrigé par toi <span class="sub">· remplace les courses de ce jour</span></span><b>${D.fmtKm(f.km * 1000)} km</b></div>`).join('')}
+    ${Object.entries(D.fixes()).filter(([k, f]) => k >= a && k < b && f.km != null).map(([k, f]) => `<div class="kmrow"><span>${esc(D.dayLabel(D.parseYmd(k)))}</span><span style="flex:1">Total corrigé par toi <span class="sub">· remplace les courses de ce jour</span></span><b>${D.fmtKm(f.km * 1000)} km</b></div>`).join('')}
     ${ex.map((e) => `<div class="kmrow"><span>${esc(D.dayLabel(D.parseYmd(e.date)))}</span><span style="flex:1">${esc(e.type)} <span class="sub">· ajoutée par toi</span></span><b>${D.fmtKm(e.km * 1000)} km</b></div>`).join('')}
     <span class="sub">Une course qui manque ? ${st().icu ? `Dernière synchro intervals.icu : ${st().lastSync ? esc(new Date(st().lastSync).toLocaleString('fr-FR', { weekday: 'short', hour: '2-digit', minute: '2-digit' })) : 'jamais'}.` : 'Relie intervals.icu dans Données.'}</span>
     ${st().icu ? '<button class="btn small" data-act="sync-now">Synchroniser maintenant</button>' : ''}</div>`;

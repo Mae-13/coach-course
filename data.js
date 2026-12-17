@@ -308,8 +308,18 @@ export function goalEta(goalPace, dist, pred) {
   return { reached: false, need, gap, wMin: Math.ceil(gap / 0.25), wMax: Math.ceil(gap / 0.12) };
 }
 
+// Corrections à la main, sauf le total de km quand la montre a depuis envoyé au moins autant :
+// les vraies données reprennent la main (le type de séance choisi reste).
+export function fixes(list = cleanRuns()) {
+  const out = {};
+  for (const [k, f] of Object.entries(state.dayFix || {})) {
+    const g = list.filter((r) => r.start.slice(0, 10) === k && r.device === 'garmin').reduce((t, r) => t + r.distC, 0) / 1000;
+    out[k] = f.km != null && g >= f.km * 0.95 ? { ...f, km: null } : f;
+  }
+  return out;
+}
 export function weekKm(mon, list = cleanRuns()) {
-  const a = ymd(mon), b = ymd(addDays(mon, 7)), fix = state.dayFix || {};
+  const a = ymd(mon), b = ymd(addDays(mon, 7)), fix = fixes(list);
   const inW = (k) => k >= a && k < b;
   let m = list.filter((r) => inW(r.start.slice(0, 10)) && !(fix[r.start.slice(0, 10)] && fix[r.start.slice(0, 10)].km != null)).reduce((s, r) => s + r.distC, 0);
   for (const [k, f] of Object.entries(fix)) if (inW(k) && f.km != null) m += f.km * 1000;
@@ -322,7 +332,7 @@ export function runsOn(dateStr, list = cleanRuns()) { return list.filter((r) => 
 // Course(s) d'un jour, avec la correction faite à la main (type de séance, km) s'il y en a une.
 export const KIND_LABEL = { quality: 'Fractionné', long: 'Sortie longue', easy: 'Footing' };
 export function dayDone(dateStr, list = cleanRuns()) {
-  const rs = runsOn(dateStr, list), fx = (state.dayFix || {})[dateStr];
+  const rs = runsOn(dateStr, list), fx = fixes(list)[dateStr];
   if (!rs.length && !fx) return null;
   const km = fx && fx.km != null ? fx.km : rs.reduce((t, r) => t + r.distC, 0) / 1000;
   return { km, kind: (fx && fx.kind) || null, runs: rs, fixed: !!fx };
