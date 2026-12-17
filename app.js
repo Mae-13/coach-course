@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-17.1';
+const APP_VERSION = '2026-12-17.2';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -47,11 +47,19 @@ function ctx() {
     if (f.km != null) o.km = f.km;
     if (f.kind) { o.hard = f.kind === 'quality'; o.long = f.kind === 'long'; }
   }
-  return { done, P: currentP(), pain: D.recentPain(), fatigue: D.recentFatigue(), longest30: D.longest30(runs), avg4: D.avg4(runs), doneDates: new Set([...runs.map((r) => r.start.slice(0, 10)), ...Object.keys(st().dayFix || {})]), today: D.ymd(new Date()) };
+  return { done, P: currentP(), pain: D.recentPain(), painLog: D.painLog(), fatigue: D.recentFatigue(), longest30: D.longest30(runs), avg4: D.avg4(runs), doneDates: new Set([...runs.map((r) => r.start.slice(0, 10)), ...Object.keys(st().dayFix || {})]), today: D.ymd(new Date()) };
 }
 function week(mon = D.monday(), cfg) {
   ensureStart();
-  return C.buildWeek(st(), mon, cfg || weekCfg(mon), ctx(), extrasKm(mon));
+  const c = ctx(), wk = C.buildWeek(st(), mon, cfg || weekCfg(mon), c, extrasKm(mon));
+  // Mémorise la séance prévue tant que le jour n'est pas couru : une fois faite, on affiche
+  // ce qui était prévu à ce moment-là, pas un nouveau calcul (douleur notée après, etc.).
+  if (!cfg) {
+    const log = st().planLog || {}, upd = {};
+    for (const x of wk.sessions) if ((x.date > c.today || (x.date === c.today && !c.done[x.date])) && (!log[x.date] || log[x.date].title !== x.title)) upd[x.date] = { title: x.title, km: x.km, kind: x.kind };
+    if (Object.keys(upd).length) D.update((s) => { s.planLog = { ...(s.planLog || {}), ...upd }; });
+  }
+  return wk;
 }
 const kindColor = (s) => C.COLORS[s.kind === 'quality' ? (s.type >= 4 ? 'goal' : 'work') : s.kind];
 function shapeBars(s) {
@@ -183,6 +191,13 @@ const endSwipe = (e) => {
 $view.addEventListener('pointerup', endSwipe);
 $view.addEventListener('pointercancel', endSwipe);
 
+// Titre de la séance telle qu'elle était prévue avant d'être courue (sinon rien plutôt qu'un faux titre).
+function planTitle(date, planned) {
+  const log = (st().planLog || {})[date];
+  if (log) return log.title;
+  const sent = planned && Object.values(st().sent).find((v) => v.date === date && v.title);
+  return sent ? sent.title : planned && planned.kind !== 'long' ? planned.title : '';
+}
 // Journée courue : ce qui a été fait, modifiable (type de séance et km).
 function doneCard(date, dd, planned) {
   const auto = dd.runs.some((r) => D.HARD_NAME.test(r.name || '')) ? 'quality' : dd.km >= 12 ? 'long' : null;
@@ -192,7 +207,7 @@ function doneCard(date, dd, planned) {
   const parts = dd.runs.map((r) => D.fmtKm(r.distC) + ' km' + (r.device === 'phone' ? ' (téléphone)' : ' (Garmin)')).join(' + ');
   return `<div class="card" style="gap:8px"><div class="between"><span class="pill" style="background:${col};color:#10241B">${esc(label)}</span><span class="muted small">Fait ✓</span></div>
     <div class="big">${D.fmtKm(dd.km * 1000)} km</div>
-    <span class="muted small">${dd.fixed ? 'Corrigé par toi' + (parts ? ' · enregistré : ' + esc(parts) : '') : esc(parts)}${planned && !dd.kind ? ' · prévu : ' + esc(planned.title) : ''}</span>
+    <span class="muted small">${dd.fixed ? 'Corrigé par toi' + (parts ? ' · enregistré : ' + esc(parts) : '') : esc(parts)}${planTitle(date, planned) && !dd.kind ? ' · prévu : ' + esc(planTitle(date, planned)) : ''}</span>
     <button class="act" data-act="fix-open" aria-pressed="${!!ui.fix}">✎ Modifier cette course</button></div>`;
 }
 function fixEditor(date, dd) {
@@ -245,7 +260,7 @@ function viewSemaine() {
   };
   const row = (s) => {
     const done = D.runsOn(s.date, runs)[0];
-    return `<button class="sess ${done ? 'done' : ''}" data-act="go-day" data-i="${s.day}"><span class="when">${esc(D.dayN(s.day).slice(0, 3))} ${D.parseYmd(s.date).getDate()}</span><span class="bar" style="background:${kindColor(s)}"></span><span style="flex:1"><span class="t" style="display:block">${esc(s.title)}${done ? ' ✓' : sentMark(s)}</span><span class="d">${done ? D.fmtKm(done.distC) + ' km faits' : D.fmtKm(s.km * 1000) + ' km · ' + D.fmtPace(s.steps[0].pace) + '/km'}</span></span><span class="chev" aria-hidden="true">›</span></button>`;
+    return `<button class="sess ${done ? 'done' : ''}" data-act="go-day" data-i="${s.day}"><span class="when">${esc(D.dayN(s.day).slice(0, 3))} ${D.parseYmd(s.date).getDate()}</span><span class="bar" style="background:${kindColor(s)}"></span><span style="flex:1"><span class="t" style="display:block">${esc(done ? planTitle(s.date, s) || s.title : s.title)}${done ? ' ✓' : sentMark(s)}</span><span class="d">${done ? D.fmtKm(done.distC) + ' km faits' : D.fmtKm(s.km * 1000) + ' km · ' + D.fmtPace(s.steps[0].pace) + '/km'}</span></span><span class="chev" aria-hidden="true">›</span></button>`;
   };
   const exDay = (e) => Math.round((D.parseYmd(e.date) - mon) / 864e5);
   const exRow = (e) => `<button class="sess" data-act="go-day" data-i="${exDay(e)}"><span class="when">${esc(D.dayNameOf(D.parseYmd(e.date)).slice(0, 3))} ${D.parseYmd(e.date).getDate()}</span><span class="bar" style="background:${C.COLORS.extra}"></span><span style="flex:1"><span class="t" style="display:block">${esc(e.type)}</span><span class="d">${e.km ? D.fmtKm(e.km * 1000) + ' km · ' : ''}ajoutée par toi</span></span><span class="chev" aria-hidden="true">›</span></button>`;

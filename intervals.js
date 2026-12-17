@@ -55,7 +55,7 @@ export async function pushSessions(sessions, textOf) {
     name: s.title, description: textOf(s), external_id: 'coach-course:' + s.key,
   }));
   const res = await call('/athlete/' + athlete() + '/events/bulk?upsert=true', { method: 'POST', body: JSON.stringify(body) });
-  update((st) => { for (const s of sessions) st.sent[s.key] = { date: s.date, at: new Date().toISOString() }; });
+  update((st) => { for (const s of sessions) st.sent[s.key] = { date: s.date, at: new Date().toISOString(), title: s.title, km: s.km }; });
   return res;
 }
 export async function deleteSessions(keys) {

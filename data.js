@@ -347,6 +347,7 @@ export function longest30(list = cleanRuns()) {
   return list.filter((r) => r.start.slice(0, 10) >= lim).reduce((m, r) => Math.max(m, r.distC / 1000), 0);
 }
 
+export function painLog() { return Object.values(state.feedback).filter((f) => f.date && f.pain).map((f) => ({ date: f.date, pain: f.pain })); }
 export function recentPain(days = 7) {
   const lim = ymd(addDays(new Date(), -days));
   let max = 0, n3 = 0;

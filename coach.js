@@ -168,7 +168,8 @@ export function proposals(state, mon, ctx) {
     notes.push('Sortie longue limitée à ' + cap + ' km : ta plus longue des 30 derniers jours fait ' + ctx.longest30.toFixed(1).replace('.', ',') + ' km, et dépasser +10 % augmente le risque de blessure.');
     L = cap;
   }
-  if (ctx.pain.max >= 3) { L = Math.max(8, Math.round(L * 0.8)); notes.push('Douleur notée à ' + ctx.pain.max + '/5 cette semaine : sortie longue raccourcie.'); }
+  // Douleur : la sortie longue est raccourcie dans buildWeek, seulement si la douleur date de moins d'une semaine avant elle.
+  if (!ctx.painLog && ctx.pain.max >= 3) { L = Math.max(8, Math.round(L * 0.8)); notes.push('Douleur notée à ' + ctx.pain.max + '/5 cette semaine : sortie longue raccourcie.'); }
   const goalKm = Math.min(L - 4, [6, 8, 10, 6][lvl]);
   // Étape 20 km : bloc à allure objectif dans la sortie longue conseillé pendant le bloc vitesse
   // (ailleurs, il y a déjà une grosse séance dans la semaine).
@@ -308,6 +309,18 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
       place(k, d);
       notes.push(name + ' pas fait' + e + ' à sa date : déplacé' + e + ' au ' + dn(d) + '.');
     }
+    // Deux sorties longues : au moins 6 jours d'écart. Si la dernière a été faite il y a peu
+    // (par ex. avancée en milieu de semaine), la prochaine glisse plus tard dans la semaine.
+    const lastLong = Object.entries(ctx.done || {}).filter(([k, r]) => k <= ctx.today && (r.long || (r.km >= 12 && r.long !== false))).map(([k]) => k).sort().pop();
+    for (const x of out.filter((x) => x.kind === 'long' && future(x) && !x.mine)) {
+      if (!lastLong) break;
+      const minDate = ymd(addDays(parseYmd(lastLong), 6));
+      if (x.date >= minDate && dateOf(x.day) >= minDate) continue;
+      const d = days7.filter((d) => dateOf(d) >= minDate && free(d, x) && !out.some((y) => y !== x && y.kind !== 'easy' && Math.abs(y.day - d) <= 1)).sort((a, b) => ([0, 6].includes(wd(a)) ? 0 : 10) - ([0, 6].includes(wd(b)) ? 0 : 10) || b - a)[0];
+      if (d != null) { place(x, d); notes.push('Ta dernière sortie longue date du ' + parseYmd(lastLong).getDate() + ' : la prochaine passe au ' + dn(d) + ', pour garder 6 jours entre les deux.'); }
+      else { const i = out.indexOf(x); out.splice(i, 1, { ...easy(8, pr.pc, false), day: x.day }); notes.push('Ta dernière sortie longue date du ' + parseYmd(lastLong).getDate() + ' : trop tôt pour en refaire une cette semaine, footing à la place.'); }
+    }
+    out.forEach((x) => { x.date = dateOf(x.day); });
     // Repos le lendemain d'un fractionné ou d'une sortie longue.
     for (const x of out.filter((x) => future(x) && !x.mine && afterRun(x.day))) {
       const d = days7.filter((d) => d > x.day && free(d, x) && !busy(d)).sort((a, b) => (cfg.days[a] ? 0 : 5) + a * 0.1 - ((cfg.days[b] ? 0 : 5) + b * 0.1))[0];
@@ -334,6 +347,20 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
     out.forEach((x) => { x.date = dateOf(x.day); });
     out.sort((a, b) => a.day - b.day);
     weekDoneKm = doneKm;
+  }
+  // Douleur ≥ 3 dans les 7 jours avant une sortie longue à venir : on la raccourcit de 20 %.
+  // Si la sortie longue est plus loin, la douleur a le temps de passer : on n'y touche pas.
+  if (ctx.painLog && ctx.today) {
+    for (let i = 0; i < out.length; i++) {
+      const x = out[i];
+      if (x.kind !== 'long' || x.date < ctx.today || x.mine) continue;
+      const lim = ymd(addDays(parseYmd(x.date), -7));
+      const p = ctx.painLog.filter((f) => f.date >= lim && f.date < x.date && f.date <= ctx.today && f.pain >= 3);
+      if (!p.length) continue;
+      const km = Math.max(8, Math.round(x.km * 0.8)), mx = Math.max(...p.map((f) => f.pain));
+      out[i] = { ...long(km, pr.pc, 'normal'), day: x.day, date: x.date };
+      notes.push('Douleur notée à ' + mx + '/5 moins d’une semaine avant ta sortie longue : raccourcie à ' + km + ' km.');
+    }
   }
   out.forEach((s) => { s.key = s.date + ':' + s.kind; });
   // Total de la semaine : km déjà courus + séances encore à faire + bonus ajoutés.
