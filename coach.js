@@ -38,6 +38,22 @@ function finish(s) {
   return s;
 }
 
+// Séance créée par Maé : échauffement, N × effort (durée ou distance) à une allure, récup, retour au calme.
+export const CUSTOM_PACES = { easy: 'Facile', seuil: 'Seuil', goal: 'Allure objectif', p1k: 'Rapide (1 km)', vma: 'Vite (30 s)', hill: 'Côte (sans allure)' };
+export function custom(c, pc) {
+  const pace = c.pace === 'hill' ? pc.hill : pc[c.pace] || pc.seuil;
+  const kind = c.pace === 'hill' ? 'hill' : c.pace === 'goal' ? 'goal' : c.pace === 'seuil' ? 'tempo' : c.pace === 'easy' ? 'easy' : 'work';
+  const n = Math.max(1, c.reps || 1), v = Math.max(1, c.val || 1);
+  const len = c.unit === 'km' ? { dist: v * 1000 } : c.unit === 'm' ? { dist: v } : c.unit === 's' ? { secs: v } : { secs: v * 60 };
+  const lenTxt = c.unit === 'km' ? v + ' km' : c.unit === 'm' ? v + ' m' : c.unit === 's' ? v + ' s' : v + ' min';
+  const steps = [];
+  if (c.warm > 0) steps.push({ kind: 'warm', t: 'Échauffement', d: c.warm + ' min facile', secs: c.warm * 60, pace: pc.easy });
+  steps.push({ kind, t: (n > 1 ? n + ' × ' : '') + lenTxt, d: CUSTOM_PACES[c.pace] || '', reps: n, pace, ...len });
+  if (n > 1 && c.rec > 0) steps.push({ kind: 'rec', t: c.rec + ' s de récup', d: 'Trot ou marche', secs: c.rec, reps: n, pace: pc.jog });
+  if (c.cool > 0) steps.push({ kind: 'cool', t: 'Retour au calme', d: c.cool + ' min très facile', secs: c.cool * 60, pace: pc.easy * 1.03 });
+  return finish({ c, title: c.name || 'Ma séance', tag: 'Perso', why: 'Séance que tu as créée.', kind: c.pace === 'easy' && n === 1 ? 'easy' : 'quality', type: 'custom', steps });
+}
+
 // trim : 1 = normal, 0.7 = séance allégée (fatigue).
 function quality(type, lvl, pc, trim = 1) {
   const L = Math.min(lvl, 3);
@@ -185,7 +201,7 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
   }
   const over = cfg.over || {};
   const ov = Object.values(over);
-  const hasQ = ov.some((o) => o.t === 'q'), hasL = ov.some((o) => o.t === 'l');
+  const hasQ = ov.some((o) => o.t === 'q' || (o.t === 'c' && o.c && o.c.pace !== 'easy')), hasL = ov.some((o) => o.t === 'l');
   const fixedRuns = ov.filter((o) => o.t !== 'r').length;
   // Le coach place ses séances sur les jours cochés qui n'ont pas été choisis à la main.
   const avail = cfg.days.map((on, i) => on && !(i in over) ? i : -1).filter((i) => i >= 0);
@@ -220,7 +236,7 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
     rest = rest.filter((d) => d !== qd && Math.abs(d - qd) !== 1).concat(rest.filter((d) => d !== qd && Math.abs(d - qd) === 1));
   }
   const nEasy = Math.max(0, nRuns - out.length);
-  const fixedKm = ov.reduce((t, o) => t + (o.t === 'q' ? (pr.qual[o.i] || pr.qual[0]).km : o.t === 'l' ? (pr.longs[o.i] || pr.longs[0]).km : o.t === 'e' ? o.km : 0), 0);
+  const fixedKm = ov.reduce((t, o) => t + (o.t === 'q' ? (pr.qual[o.i] || pr.qual[0]).km : o.t === 'l' ? (pr.longs[o.i] || pr.longs[0]).km : o.t === 'e' ? o.km : o.t === 'c' ? custom(o.c || {}, pr.pc).km : 0), 0);
   const done = out.reduce((s, x) => s + x.km, 0) + extrasKm + fixedKm;
   const target = pr.light ? state.goals.minKm : state.goals.minKm * 1.05;
   const need = Math.max(0, target - done);
@@ -238,6 +254,7 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
     if (o.t === 'q') ns = pr.qual[o.i] || pr.qual[0];
     else if (o.t === 'l') ns = pr.longs[o.i] || pr.longs[0];
     else if (o.t === 'e') ns = easy(o.km || 6, pr.pc, !!o.s);
+    else if (o.t === 'c') ns = custom(o.c || {}, pr.pc);
     if (idx >= 0) out.splice(idx, 1);
     if (ns) out.push({ ...ns, day, date: ymd(addDays(mon, day)), mine: true });
   }

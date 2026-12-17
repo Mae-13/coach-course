@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-15.27';
+const APP_VERSION = '2026-12-17.1';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -97,8 +97,12 @@ function dayEditor(wk, day) {
   const pr = wk.pr, cur = wk.sessions.find((x) => x.day === day);
   const opt = (t, i, title, sub, on) => `<button class="opt" data-act="set-day" data-d="${day}" data-t="${t}" data-v="${i}" aria-pressed="${on}"><span class="radio"></span><span style="flex:1"><span class="t">${esc(title)}</span><span class="d">${esc(sub)}</span></span></button>`;
   const same = (o) => cur && cur.title === o.title;
+  const mine = st().customs || [];
   return `<div class="card" style="gap:8px"><b>Quelle séance ce jour-là ?</b>
-    <span class="label" style="margin:0">Fractionné</span>
+    <span class="label" style="margin:0">Mes séances</span>
+    ${mine.map((c, i) => { const x = C.custom(c, pr.pc); return `<div class="row" style="gap:6px">${opt('c', i, c.name, D.fmtDur(x.secs) + ' · ' + D.fmtKm(x.km * 1000) + ' km', cur && cur.type === 'custom' && cur.title === c.name).replace('class="opt"', 'class="opt" style="flex:1"')}<button class="mini" data-act="cw-edit" data-i="${i}" aria-label="Modifier ${esc(c.name)}">✎</button><button class="mini" data-act="cw-del" data-i="${i}" aria-label="Supprimer ${esc(c.name)}">🗑</button></div>`; }).join('')}
+    ${ui.cw ? customForm(pr) : `<button class="btn ghost small" data-act="cw-new" data-d="${day}">+ Créer ma séance</button>`}
+    <span class="label" style="margin:0">Fractionné du coach</span>
     ${pr.qual.map((o, i) => opt('q', i, o.title, D.fmtDur(o.secs) + ' · ' + D.fmtKm(o.km * 1000) + ' km' + (o.rec ? ' · conseillé' : ''), same(o))).join('')}
     <span class="label" style="margin:0">Sortie longue</span>
     ${pr.longs.map((o, i) => opt('l', i, o.title, D.fmtDur(o.secs) + (o.rec ? ' · conseillé' : ''), same(o))).join('')}
@@ -106,6 +110,27 @@ function dayEditor(wk, day) {
     ${[4, 5, 7, 10].map((km) => opt('e', km, 'Footing ' + km + ' km', 'Facile, tu dois pouvoir parler', cur && cur.kind === 'easy' && Math.round(cur.km) === km)).join('')}
     ${opt('r', 0, 'Repos', 'Pas de course ce jour-là', !cur)}
     <span class="muted small">Les autres jours ne bougent pas. Pour tout recalculer (jours, volume), passe par Planifier.</span></div>`;
+}
+
+// Formulaire « Créer ma séance » : échauffement, N × effort à une allure, récup, retour au calme.
+function customForm(pr) {
+  const c = ui.cw;
+  const num = (id, label, v, step = 1) => `<label class="field">${label}<input id="${id}" type="number" inputmode="decimal" min="0" step="${step}" value="${esc(String(v ?? ''))}"></label>`;
+  const sel = (id, label, v, opts) => `<label class="field">${label}<select id="${id}">${Object.entries(opts).map(([k, t]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+  const prev = C.custom(c, pr.pc);
+  return `<div class="card" style="gap:10px;background:#F2F5EF">
+    <label class="field">Nom<input id="cw-name" value="${esc(c.name || '')}" placeholder="Ex. 6 × 400 m au parc"></label>
+    <div class="grid2">${num('cw-warm', 'Échauffement (min)', c.warm)}${num('cw-cool', 'Retour au calme (min)', c.cool)}</div>
+    <div class="grid2">${num('cw-reps', 'Répétitions', c.reps)}${num('cw-val', 'Effort', c.val, 'any')}</div>
+    <div class="grid2">${sel('cw-unit', 'Unité', c.unit, { min: 'minutes', s: 'secondes', m: 'mètres', km: 'km' })}${sel('cw-pace', 'Allure', c.pace, C.CUSTOM_PACES)}</div>
+    ${num('cw-rec', 'Récup entre les répétitions (s)', c.rec)}
+    <span class="muted small">Aperçu : ${esc(prev.steps.map((x) => x.t).join(' · '))} — ${D.fmtDur(prev.secs)}, ${D.fmtKm(prev.km * 1000)} km. Les allures se calent sur ta forme et partent sur ta montre.</span>
+    <div class="grid2"><button class="btn ghost small" data-act="cw-cancel">Annuler</button><button class="btn small" data-act="cw-save">Enregistrer</button></div></div>`;
+}
+function readCw() {
+  const g = (id) => document.getElementById(id)?.value;
+  const n = (id) => { const v = parseFloat(String(g(id) || '').replace(',', '.')); return isFinite(v) && v >= 0 ? v : 0; };
+  Object.assign(ui.cw, { name: (g('cw-name') || '').trim(), warm: n('cw-warm'), cool: n('cw-cool'), reps: Math.max(1, Math.round(n('cw-reps'))), val: n('cw-val') || 1, unit: g('cw-unit'), pace: g('cw-pace'), rec: n('cw-rec') });
 }
 
 // Détail des km comptés cette semaine : chaque course, sa source, et les doublons écartés.
@@ -604,9 +629,23 @@ $view.addEventListener('click', async (e) => {
   if (act === 'km-detail') { ui.kmDetail = !ui.kmDetail; render(); }
   if (act === 'sync-now') { await doSync(b); }
   if (act === 'edit-day') { ui.editDay = !ui.editDay; ui.moving = false; render(); }
+  if (act === 'cw-new') { ui.cw = { name: '', warm: 15, cool: 10, reps: 6, val: 400, unit: 'm', pace: 'p1k', rec: 90, idx: null }; render(); return; }
+  if (act === 'cw-edit') { const i = Number(b.dataset.i); ui.cw = { ...st().customs[i], idx: i }; render(); return; }
+  if (act === 'cw-cancel') { ui.cw = null; render(); return; }
+  if (act === 'cw-del') { const i = Number(b.dataset.i); D.update((s) => { s.customs.splice(i, 1); }); toast('Séance supprimée de ta liste'); render(); return; }
+  if (act === 'cw-save') {
+    readCw();
+    const c = { ...ui.cw }, idx = c.idx; delete c.idx;
+    if (!c.name) c.name = (c.reps > 1 ? c.reps + ' × ' : '') + c.val + ' ' + ({ min: 'min', s: 's', m: 'm', km: 'km' }[c.unit]) + ' ' + C.CUSTOM_PACES[c.pace].toLowerCase();
+    D.update((s) => { s.customs = s.customs || []; if (idx != null) s.customs[idx] = c; else s.customs.push(c); });
+    ui.cw = null;
+    const mon = D.monday(), day = ui.sel ?? Math.round((D.parseYmd(D.ymd(new Date())) - mon) / 864e5);
+    await changeDays((over) => { over[day] = { t: 'c', c }; }, [day], 'Séance « ' + c.name + ' » ajoutée');
+    return;
+  }
   if (act === 'set-day') {
     const day = Number(b.dataset.d), t = b.dataset.t, v = Number(b.dataset.v);
-    await changeDays((over) => { over[day] = t === 'q' || t === 'l' ? { t, i: v } : t === 'e' ? { t, km: v } : { t: 'r', del: true }; }, [day], t === 'r' ? 'Séance supprimée' : 'Séance du jour modifiée');
+    await changeDays((over) => { over[day] = t === 'q' || t === 'l' ? { t, i: v } : t === 'e' ? { t, km: v } : t === 'c' ? { t, c: { ...st().customs[v] } } : { t: 'r', del: true }; }, [day], t === 'r' ? 'Séance supprimée' : 'Séance du jour modifiée');
   }
   if (act === 'del-day') { const day = Number(b.dataset.d); ui.moving = false; await changeDays((over) => { over[day] = { t: 'r', del: true }; }, [day], 'Séance supprimée'); }
   if (act === 'move-start') { ui.moving = !ui.moving; ui.editDay = false; render(); }
@@ -670,6 +709,7 @@ $view.addEventListener('click', async (e) => {
 // ---------- changer, supprimer, déplacer une séance ----------
 // Traduit une séance affichée en choix « à la main » (cfg.over) pour la semaine en cours.
 function overOf(s, pr) {
+  if (s.type === 'custom' && s.c) return { t: 'c', c: s.c };
   if (s.kind === 'quality') { const i = pr.qual.findIndex((o) => o.title === s.title); return { t: 'q', i: Math.max(0, i) }; }
   if (s.kind === 'long') { const i = pr.longs.findIndex((o) => o.title === s.title); return { t: 'l', i: Math.max(0, i) }; }
   return { t: 'e', km: Math.max(3, Math.round(s.km)), s: /lignes droites/.test(s.title) };
