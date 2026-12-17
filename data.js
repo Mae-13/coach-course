@@ -179,7 +179,10 @@ export function cleanRuns() {
       // Garmin nettement plus longue que le téléphone corrigé : distance douteuse.
       // Garmin nettement plus longue que le téléphone corrigé : aucun des deux n'est sûr,
       // on prend la moyenne des deux mesures (et la sortie compte un peu moins dans les prédictions).
-      if (gDist > 1.05 * x.phone.distance / factor) {
+      // Sauf si la montre a simplement tourné plus longtemps que le téléphone (téléphone coupé avant) :
+      // là, la Garmin a raison.
+      const gMov = x.garmin.reduce((s, a) => s + a.moving, 0);
+      if (gDist > 1.05 * x.phone.distance / factor && gMov <= 1.1 * x.phone.moving) {
         const k = (gDist + x.phone.distance / factor) / 2 / gDist;
         x.garmin.forEach((a) => { suspect.add(a.id); scale.set(a.id, k); });
       }
@@ -313,8 +316,9 @@ export function goalEta(goalPace, dist, pred) {
 export function fixes(list = cleanRuns()) {
   const out = {};
   for (const [k, f] of Object.entries(state.dayFix || {})) {
-    const g = list.filter((r) => r.start.slice(0, 10) === k && r.device === 'garmin').reduce((t, r) => t + r.distC, 0) / 1000;
-    out[k] = f.km != null && g >= f.km * 0.95 ? { ...f, km: null } : f;
+    // Dès que la montre a envoyé ce jour-là au moins l'essentiel des km, on reprend les km Garmin.
+    const g = runs().filter((r) => r.start.slice(0, 10) === k && r.device === 'garmin').reduce((t, r) => t + r.distance, 0) / 1000;
+    out[k] = f.km != null && g >= f.km * 0.8 ? { ...f, km: null } : f;
   }
   return out;
 }
