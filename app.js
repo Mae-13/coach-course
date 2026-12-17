@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-17.17';
+const APP_VERSION = '2026-12-17.18';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -322,8 +322,6 @@ function fracHtml(date, dd, planned) {
     <div class="kmbars" style="height:110px">${ticks.map((v) => `<div class="grid" style="top:${100 - H(v)}%"></div>`).join('')}${zone ? `<div class="band" style="top:${100 - H(lo)}%;bottom:${H(hi)}%"></div>` : ''}
     ${pace.map((p) => `<div class="b" style="height:${H(p)}%;background:${zone && p < lo ? '#E2A13B' : zone && p > hi ? '#A9D8EE' : '#1E4D3B'}"></div>`).join('')}</div>
     <div class="xax">${pace.map((_, i) => `<span>${i + 1}</span>`).join('')}</div></div>
-    ${guessed ? '<span class="muted small">Pas de séance envoyée ce jour-là : objectif calculé avec ta forme actuelle.</span>' : ''}
-    <details class="small muted"><summary>Toutes les tranches de la montre (${f.list.length})</summary>${f.list.map((x, i) => `<div>${i + 1}. ${Math.round(x.secs)} s · ${Math.round(x.dist)} m · ${D.fmtPace(x.secs / x.dist * 1000)}/km${reps.includes(x) ? ' ✓' : ''}</div>`).join('')}</details>
     <button class="mini" style="align-self:flex-end" data-act="frac-reload" data-id="${esc(run.id)}">Actualiser</button></div>`;
 }
 
@@ -340,10 +338,8 @@ function doneCard(date, dd, planned) {
   const kind = dd.kind || auto || (planned ? planned.kind : null);
   const label = kind ? D.KIND_LABEL[kind] : 'Course';
   const col = kind ? kindColor({ kind }) : '#7BC6A4';
-  const parts = dd.runs.map((r) => D.fmtKm(r.distC) + ' km' + (r.device === 'phone' ? ' (téléphone)' : ' (Garmin)')).join(' + ');
   return `<div class="card" style="gap:8px"><div class="between"><span class="pill" style="background:${col};color:#10241B">${esc(label)}</span><span class="muted small">Fait ✓</span></div>
-    <div class="big">${D.fmtKm(dd.km * 1000)} km</div>
-    <span class="muted small">${dd.fixed ? 'Corrigé par toi' + (parts ? ' · enregistré : ' + esc(parts) : '') : esc(parts)}${planTitle(date, planned) && !dd.kind ? ' · prévu : ' + esc(planTitle(date, planned)) : ''}</span>
+    <div class="big">${D.fmtKm(dd.km * 1000, 2)} km</div>
     ${kind === 'quality' || dd.runs.some((r) => D.HARD_NAME.test(r.name || '')) ? fracHtml(date, dd, planned) : kind === 'long' ? longHtml(date, dd, planned) : ''}
     <button class="act" data-act="fix-open" aria-pressed="${!!ui.fix}">✎ Modifier cette course</button></div>`;
 }
