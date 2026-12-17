@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-17.3';
+const APP_VERSION = '2026-12-17.4';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -56,7 +56,7 @@ function week(mon = D.monday(), cfg) {
   // ce qui était prévu à ce moment-là, pas un nouveau calcul (douleur notée après, etc.).
   if (!cfg) {
     const log = st().planLog || {}, upd = {};
-    for (const x of wk.sessions) if ((x.date > c.today || (x.date === c.today && !c.done[x.date])) && (!log[x.date] || log[x.date].title !== x.title)) upd[x.date] = { title: x.title, km: x.km, kind: x.kind };
+    for (const x of wk.sessions) if ((x.date > c.today || (x.date === c.today && !c.done[x.date])) && (!log[x.date] || log[x.date].title !== x.title)) upd[x.date] = { title: x.title, km: x.km, kind: x.kind, zone: zoneOf(x) };
     if (Object.keys(upd).length) D.update((s) => { s.planLog = { ...(s.planLog || {}), ...upd }; });
   }
   return wk;
@@ -191,6 +191,38 @@ const endSwipe = (e) => {
 $view.addEventListener('pointerup', endSwipe);
 $view.addEventListener('pointercancel', endSwipe);
 
+// Zone d'allure visée sur les fractions (la même que celle envoyée sur la montre).
+function zoneOf(s) {
+  const w = (s.steps || []).find((x) => ['work', 'tempo', 'goal'].includes(x.kind) && x.pace);
+  if (!w) return null;
+  const tol = w.kind === 'goal' ? 0.015 : 0.03;
+  return [Math.round(w.pace * (1 - tol)), Math.round(w.pace * (1 + tol)), w.t];
+}
+// Allure de chaque fraction, comparée à la zone visée.
+function fracHtml(date, dd, planned) {
+  const run = dd.runs.find((r) => String(r.id).startsWith('icu:'));
+  if (!run) return '';
+  const zone = ((st().planLog || {})[date] || {}).zone || (planned ? zoneOf(planned) : null);
+  const f = (st().fractions || {})[run.id];
+  if (!f) {
+    if (st().icu && !ui.fracLoad?.[run.id]) {
+      ui.fracLoad = { ...(ui.fracLoad || {}), [run.id]: true };
+      I.fractions(run.id).then(() => render()).catch(() => {});
+    }
+    return st().icu ? '<span class="muted small">Chargement de tes fractions…</span>' : '';
+  }
+  if (!f.list.length) return '';
+  const rows = f.list.map((x, i) => {
+    const p = x.secs / x.dist * 1000;
+    const st_ = !zone ? '' : p < zone[0] ? 'fast' : p > zone[1] ? 'slow' : 'ok';
+    const lab = { ok: '✓ dans la zone', fast: '↑ trop vite', slow: '↓ trop lent', '': '' }[st_];
+    return `<div class="frac ${st_}"><span class="n">${i + 1}</span><span style="flex:1">${x.dist >= 1000 ? D.fmtKm(x.dist) + ' km' : Math.round(x.dist / 10) * 10 + ' m'} · ${x.secs < 60 ? Math.round(x.secs) + ' s' : Math.floor(x.secs / 60) + ':' + String(Math.round(x.secs % 60)).padStart(2, '0')}</span><b>${D.fmtPace(p)}/km</b><span class="lab">${lab}</span></div>`;
+  }).join('');
+  const nOk = zone ? f.list.filter((x) => { const p = x.secs / x.dist * 1000; return p >= zone[0] && p <= zone[1]; }).length : 0;
+  return `<div class="fracs"><div class="between"><b>Mes fractions</b>${zone ? `<span class="pill ${nOk / f.list.length >= 0.7 ? '' : 'hard'}">${nOk}/${f.list.length} dans la zone</span>` : ''}</div>
+    ${zone ? `<span class="muted small">Zone visée : ${D.fmtPace(zone[0])} à ${D.fmtPace(zone[1])}/km</span>` : ''}${rows}</div>`;
+}
+
 // Titre de la séance telle qu'elle était prévue avant d'être courue (sinon rien plutôt qu'un faux titre).
 function planTitle(date, planned) {
   const log = (st().planLog || {})[date];
@@ -208,6 +240,7 @@ function doneCard(date, dd, planned) {
   return `<div class="card" style="gap:8px"><div class="between"><span class="pill" style="background:${col};color:#10241B">${esc(label)}</span><span class="muted small">Fait ✓</span></div>
     <div class="big">${D.fmtKm(dd.km * 1000)} km</div>
     <span class="muted small">${dd.fixed ? 'Corrigé par toi' + (parts ? ' · enregistré : ' + esc(parts) : '') : esc(parts)}${planTitle(date, planned) && !dd.kind ? ' · prévu : ' + esc(planTitle(date, planned)) : ''}</span>
+    ${kind === 'quality' ? fracHtml(date, dd, planned) : ''}
     <button class="act" data-act="fix-open" aria-pressed="${!!ui.fix}">✎ Modifier cette course</button></div>`;
 }
 function fixEditor(date, dd) {

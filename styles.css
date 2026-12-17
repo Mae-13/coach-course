@@ -152,3 +152,10 @@ button.sess{width:100%;border:0;font:inherit;text-align:left;cursor:pointer}
 .chk .d{display:block;font-size:12px;color:var(--muted)}
 .mini{font:inherit;font-size:12px;font-weight:700;padding:7px 9px;border-radius:10px;border:1px solid #D9D8CF;background:#fff;color:var(--ink);cursor:pointer;white-space:nowrap}
 .mini.ok{background:var(--forest);color:#fff;border-color:var(--forest)}
+.fracs{display:flex;flex-direction:column;gap:4px;border-top:1px solid #EEEDE6;padding-top:8px}
+.frac{display:flex;gap:8px;align-items:center;font-size:14px;padding:4px 0}
+.frac .n{width:22px;height:22px;border-radius:99px;background:#EEEDE6;display:grid;place-items:center;font-size:12px;font-weight:700}
+.frac .lab{width:92px;text-align:right;font-size:12px;font-weight:600}
+.frac.ok .lab{color:var(--forest)}
+.frac.fast .lab{color:#C2410C}
+.frac.slow .lab{color:var(--lake)}

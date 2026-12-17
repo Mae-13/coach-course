@@ -63,3 +63,13 @@ export async function deleteSessions(keys) {
   await call('/athlete/' + athlete() + '/events/bulk-delete', { method: 'PUT', body: JSON.stringify(keys.map((k) => ({ external_id: 'coach-course:' + k }))) });
   update((st) => { for (const k of keys) delete st.sent[k]; });
 }
+
+// Fractions d'une course (intervalles « WORK » détectés par intervals.icu, un par étape de la séance).
+export async function fractions(id) {
+  const r = await call('/activity/' + encodeURIComponent(String(id).replace(/^icu:/, '')) + '/intervals');
+  const list = Array.isArray(r) ? r : (r && r.icu_intervals) || [];
+  const out = list.filter((x) => String(x.type || '').toUpperCase() === 'WORK' && x.distance > 0)
+    .map((x) => ({ dist: x.distance, secs: x.moving_time || x.elapsed_time, hr: x.average_heartrate || null }));
+  update((s) => { s.fractions = s.fractions || {}; s.fractions[id] = { at: new Date().toISOString(), list: out }; });
+  return out;
+}
