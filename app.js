@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-17.5';
+const APP_VERSION = '2026-12-17.6';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -256,7 +256,10 @@ function zoneOf(s) {
 }
 // Allure de chaque fraction, comparée à la zone visée.
 function fracHtml(date, dd, planned) {
-  const run = dd.runs.find((r) => String(r.id).startsWith('icu:'));
+  // Plusieurs enregistrements ce jour-là (ex. fractionné puis récup ajoutée) : on prend le fractionné,
+  // c'est-à-dire celui au nom de séance dure, sinon le plus long.
+  const icu = dd.runs.filter((r) => String(r.id).startsWith('icu:'));
+  const run = icu.find((r) => D.HARD_NAME.test(r.name || '')) || icu.sort((a, b) => b.distC - a.distC)[0];
   if (!run) return '';
   const zone = ((st().planLog || {})[date] || {}).zone || (planned ? zoneOf(planned) : null);
   const f = (st().fractions || {})[run.id];
@@ -267,7 +270,7 @@ function fracHtml(date, dd, planned) {
     }
     return st().icu ? '<span class="muted small">Chargement de tes fractions…</span>' : '';
   }
-  if (!f.list.length) return '';
+  if (!f.list.length) return `<div class="fracs"><b>Mes fractions</b><span class="muted small">intervals.icu n’a pas trouvé de fractions dans cette course (pas de circuits enregistrés par la montre).</span><button class="mini" data-act="frac-reload" data-id="${esc(run.id)}">Réessayer</button></div>`;
   const rows = f.list.map((x, i) => {
     const p = x.secs / x.dist * 1000;
     const st_ = !zone ? '' : p < zone[0] ? 'fast' : p > zone[1] ? 'slow' : 'ok';
@@ -728,6 +731,7 @@ $view.addEventListener('click', async (e) => {
     render();
   }
   if (act === 'run-flag') { const id = b.dataset.id, v = b.dataset.v; D.update((s) => { s.runFlags = s.runFlags || {}; if (v) s.runFlags[id] = v; else delete s.runFlags[id]; }); toast(v === 'ok' ? 'Sortie validée' : v === 'out' ? 'Sortie exclue' : 'Choix annulé'); render(); return; }
+  if (act === 'frac-reload') { const id = b.dataset.id; D.update((s) => { delete (s.fractions || {})[id]; }); ui.fracLoad = {}; render(); return; }
   if (act === 'dismiss') { dismissNote(b.closest('.note')); return; }
   if (act === 'go-day') { ui.sel = Number(b.dataset.i); ui.editDay = false; ui.moving = false; ui.fix = false; ui.fixDraft = null; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
   if (act === 'km-detail') { ui.kmDetail = !ui.kmDetail; render(); }
