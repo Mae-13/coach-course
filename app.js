@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-17.22';
+const APP_VERSION = '2026-12-17.23';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -356,7 +356,7 @@ function doneCard(date, dd, planned) {
   return `<div class="card" style="gap:8px"><div class="between"><span class="pill" style="background:${col};color:#10241B">${esc(label)}</span><span class="muted small">Fait ✓</span></div>
     <div class="big">${D.fmtKm(dd.km * 1000, 2)} km</div>
     ${kind === 'quality' || dd.runs.some((r) => D.HARD_NAME.test(r.name || '')) ? fracHtml(date, dd, planned) : kind === 'long' ? longHtml(date, dd, planned) : ''}
-    <button class="act" data-act="fix-open" aria-pressed="${!!ui.fix}">✎ Modifier cette course</button></div>`;
+    <button class="act" style="align-self:flex-end;padding:8px 12px" data-act="fix-open" aria-pressed="${!!ui.fix}" aria-label="Modifier cette course">✎</button></div>`;
 }
 function fixEditor(date, dd) {
   const f = ui.fixDraft || (ui.fixDraft = { kind: dd.kind || '', km: String(Math.round(dd.km * 10) / 10).replace('.', ',') });
@@ -443,7 +443,7 @@ const g = st().goals, goalTxt = g.phase === 2 ? '20 km à ' + D.fmtPace(g.pace20
       ${(() => { const todo = wk.sessions.filter((x) => x.date >= today && !D.runsOn(x.date, runs).length);
         const unsent = st().icu ? todo.filter((x) => !st().sent[x.key]).length : 0;
         const valid = weekCfg(mon).validated;
-        if (!todo.length || (valid && !unsent)) return valid ? '<span class="muted small" style="text-align:center">✓ Semaine validée' + (st().icu ? ', séances sur ta montre' : '') + '</span>' : '';
+        if (!todo.length || (valid && !unsent)) return '';
         return `<button class="btn" data-act="send-week">${st().icu ? (valid ? 'Envoyer ' + unsent + ' séance(s) sur ma montre' : 'Valider ma semaine et l’envoyer sur ma montre') : 'Valider ma semaine'}</button>`; })()}
       <div class="between" style="margin-top:4px"><span class="label">Le reste de la semaine</span><span class="row" style="gap:14px"><a href="#planifier" style="font-weight:700;color:var(--forest);padding:8px 0;text-decoration:none">Planifier</a><a href="#ajouter" style="font-weight:700;color:#C2410C;padding:8px 0;text-decoration:none">+ Ajouter</a></span></div>
       ${[...next.map((x) => [x.date, 0, row(x)]), ...extras.filter((e) => e.date >= today && e.date !== selDate).map((e) => [e.date, 1, exRow(e)])].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1])).map((x) => x[2]).join('')}
