@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-17.23';
+const APP_VERSION = '2026-12-17.24';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -438,7 +438,6 @@ const g = st().goals, goalTxt = g.phase === 2 ? '20 km à ' + D.fmtPace(g.pace20
       ${selS && selDate >= today && !D.runsOn(selDate, runs).length ? `<div class="acts"><button class="act" data-act="move-start" aria-pressed="${!!ui.moving}">⇄ Déplacer</button><button class="act" data-act="edit-day" aria-pressed="${!!ui.editDay}">✎ Changer</button><button class="act del" data-act="del-day" data-d="${sel}">🗑 Supprimer</button></div>` : ''}
       ${ui.moving && selS ? moveChooser(wk, sel, mon, today, runs) : ''}
       ${ui.editDay ? dayEditor(wk, sel) : ''}
-      ${selS && selDate >= today ? '<span class="muted small" style="text-align:center">Astuce : tu peux aussi faire glisser une séance d’un jour à l’autre dans la bande du haut.</span>' : ''}
       ${D.runsOn(today, runs).length ? (fbOn(today) ? `<a class="muted small" style="text-align:center" href="#ressenti/${esc(fbOn(today))}">Ressenti noté ✓ (toucher pour modifier)</a>` : `<a class="btn" href="#ressenti/date:${today}">Noter mon ressenti</a>`) : ''}
       ${(() => { const todo = wk.sessions.filter((x) => x.date >= today && !D.runsOn(x.date, runs).length);
         const unsent = st().icu ? todo.filter((x) => !st().sent[x.key]).length : 0;
