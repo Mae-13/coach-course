@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-17.28';
+const APP_VERSION = '2026-12-17.29';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -431,7 +431,7 @@ ${left > 0.05 ? '' : `<span class="sub">${D.fmtKm(kmTot * 1000)} km faits, bravo
       ${notesHtml(wk.notes, mon)}
       ${!st().icu ? `<div class="note info">Relie intervals.icu dans l’onglet <a href="#donnees">Données</a> : tes courses Garmin arrivent seules et tes séances partent sur la montre.</div>` : ''}
       <div class="between"><span class="label">${selDate === today ? 'Aujourd’hui · ' : ''}${esc(D.dayLabel(D.addDays(mon, sel)))}</span>${(selS && selDate >= today && !D.runsOn(selDate, runs).length) || selDone ? '' : `<button class="pill lake" style="border:0;cursor:pointer" data-act="edit-day">${ui.editDay ? 'Fermer' : 'Ajouter une séance'}</button>`}</div>
-      ${selDone ? doneCard(selDate, selDone, selS) : selS ? card(selS) : `<div class="card"><span class="muted">${selDate === today ? 'Aujourd’hui repos' : 'Repos'} 😉</span></div>`}
+      ${selDone ? doneCard(selDate, selDone, selS) : selS ? card(selS) : `<div class="card" style="align-items:center;padding:22px 16px"><span style="font-size:20px;font-weight:600;color:var(--forest)">Aujourd’hui repos 😉</span></div>`}
       ${selDone && ui.fix ? fixEditor(selDate, selDone) : ''}
       ${extras.filter((e) => e.date === selDate).map((e) => `<div class="sess"><span class="bar" style="background:${C.COLORS.extra}"></span><span style="flex:1"><span class="t" style="display:block">${esc(e.type)}</span><span class="d">${e.km ? D.fmtKm(e.km * 1000) + ' km · ' : ''}ajoutée par toi</span></span><button class="act del" style="padding:8px 10px" data-act="del-extra" data-i="${st().extras.indexOf(e)}">🗑 Supprimer</button></div>`).join('')}
       ${selS && selDate >= today && !D.runsOn(selDate, runs).length ? `<div class="acts"><button class="act" data-act="move-start" aria-pressed="${!!ui.moving}">⇄ Déplacer</button><button class="act" data-act="edit-day" aria-pressed="${!!ui.editDay}">✎ Changer</button><button class="act del" data-act="del-day" data-d="${sel}">🗑 Supprimer</button></div>` : ''}
