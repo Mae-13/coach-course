@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-17.27';
+const APP_VERSION = '2026-12-17.28';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -406,7 +406,7 @@ function viewSemaine() {
     return `<a class="card" href="#seance/${s.key}">
       <div class="between"><span class="${tagClass(s)}">${esc(s.tag)}</span><span class="muted small">${D.fmtDur(s.secs)} · ${D.fmtKm(s.km * 1000)} km</span></div>
       <div class="big">${esc(s.title)}</div>${shapeHtml(s)}
-      <div class="between small"><span class="muted">${done ? 'Fait : ' + D.fmtKm(done.distC) + ' km à ' + D.fmtPace(done.moving / done.distC * 1000) + '/km' : esc(s.why)}</span><b style="color:var(--forest)">Voir ›</b></div></a>`;
+      <div class="between small"><span class="muted">${done ? 'Fait : ' + D.fmtKm(done.distC) + ' km à ' + D.fmtPace(done.moving / done.distC * 1000) + '/km' : ''}</span><b style="color:var(--forest)">Voir ›</b></div></a>`;
   };
   const row = (s) => {
     const done = D.runsOn(s.date, runs)[0];
