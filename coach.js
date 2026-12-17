@@ -348,18 +348,18 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
     out.sort((a, b) => a.day - b.day);
     weekDoneKm = doneKm;
   }
-  // Douleur ≥ 3 dans les 7 jours avant une sortie longue à venir : on la raccourcit de 20 %.
+  // Douleur ≥ 3 dans les 8 jours avant une sortie longue à venir : on la raccourcit de 20 %.
   // Si la sortie longue est plus loin, la douleur a le temps de passer : on n'y touche pas.
   if (ctx.painLog && ctx.today) {
     for (let i = 0; i < out.length; i++) {
       const x = out[i];
       if (x.kind !== 'long' || x.date < ctx.today || x.mine) continue;
-      const lim = ymd(addDays(parseYmd(x.date), -7));
+      const lim = ymd(addDays(parseYmd(x.date), -8));
       const p = ctx.painLog.filter((f) => f.date >= lim && f.date < x.date && f.date <= ctx.today && f.pain >= 3);
       if (!p.length) continue;
       const km = Math.max(8, Math.round(x.km * 0.8)), mx = Math.max(...p.map((f) => f.pain));
       out[i] = { ...long(km, pr.pc, 'normal'), day: x.day, date: x.date };
-      notes.push('Douleur notée à ' + mx + '/5 moins d’une semaine avant ta sortie longue : raccourcie à ' + km + ' km.');
+      notes.push('Douleur notée à ' + mx + '/5 dans les 8 jours avant ta sortie longue : raccourcie à ' + km + ' km.');
     }
   }
   out.forEach((s) => { s.key = s.date + ':' + s.kind; });
