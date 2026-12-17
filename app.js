@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-17.13';
+const APP_VERSION = '2026-12-17.14';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -263,7 +263,7 @@ function fracHtml(date, dd, planned) {
   // Échauffement enregistré à part : on garde le morceau le plus rapide, c'est le fractionné.
   const run = (hardOnes.length ? hardOnes : icu).slice().sort((a, b) => (hardOnes.length ? b.speed - a.speed : b.distC - a.distC))[0];
   if (!run) return `<div class="fracs"><b>Mes fractions</b><span class="muted small">${dd.runs.length ? 'Cette course vient de ton téléphone (export Strava), pas de la montre : pas de détail des fractions.' : 'Aucune course enregistrée par la montre ce jour-là.'}${st().icu ? '' : ' Relie intervals.icu dans Données.'}</span></div>`;
-  const zone = ((st().planLog || {})[date] || {}).zone || (planned ? zoneOf(planned) : null);
+  let zone = ((st().planLog || {})[date] || {}).zone || (planned ? zoneOf(planned) : null);
   const f = (st().fractions || {})[run.id];
   if (!f) {
     if (st().icu && !ui.fracLoad?.[run.id]) {
@@ -280,13 +280,30 @@ function fracHtml(date, dd, planned) {
   const byLen = (x, ref) => ref.dist ? Math.abs(x.dist - ref.dist) <= ref.dist * 0.2 : Math.abs(x.secs - ref.secs) <= ref.secs * 0.25;
   let ref = zone && (zone[3] || zone[4]) ? { secs: zone[3], dist: zone[4] } : null;
   if (!ref) { const best = f.list.map((x) => ({ x, n: f.list.filter((y) => byLen(y, { secs: x.secs })).length })).sort((a, b) => b.n - a.n)[0]; ref = { secs: best.x.secs }; }
-  const reps = f.list.filter((x) => byLen(x, ref));
+  let reps = f.list.filter((x) => byLen(x, ref));
+  // Mode « Intervalles » de la montre : le trot peut avoir la même durée que l'effort. On sépare
+  // les deux groupes par l'allure (le plus grand écart) et on ne garde que les rapides.
+  if (reps.length > 2) {
+    const ps = reps.map((x) => x.secs / x.dist * 1000).sort((a, b) => a - b);
+    let gap = 0, cut = null;
+    for (let i = 1; i < ps.length; i++) if (ps[i] - ps[i - 1] > gap) { gap = ps[i] - ps[i - 1]; cut = (ps[i] + ps[i - 1]) / 2; }
+    if (gap > ps[0] * 0.15) reps = reps.filter((x) => x.secs / x.dist * 1000 < cut);
+  }
   if (!reps.length) return '';
+  // Pas de séance envoyée ce jour-là : on reprend l'allure que le coach donnerait aujourd'hui pour ce format.
+  let guessed = false;
+  if (!zone && currentP()) {
+    const pc = C.paces(currentP(), st().goals.pace10, st().goals.pace20);
+    const len = ref.dist ? ref.dist / pc.i1 * 1000 : ref.secs;
+    const pz = len <= 45 ? pc.vma : len <= 150 ? pc.i1 : len <= 360 ? pc.p1k : pc.seuil;
+    zone = [Math.round(pz * 0.97), Math.round(pz * 1.03), '', null, null, Math.round(pz)]; guessed = true;
+  }
   const pace = reps.map((x) => x.secs / x.dist * 1000);
   const srt = [...pace].sort((a, b) => a - b), med = srt.length % 2 ? srt[(srt.length - 1) / 2] : (srt[srt.length / 2 - 1] + srt[srt.length / 2]) / 2;
   const sd = Math.sqrt(pace.reduce((t, p) => t + (p - med) ** 2, 0) / pace.length);
   const [lo, hi] = zone || [null, null], target = zone ? (zone[5] || Math.round((zone[0] + zone[1]) / 2)) : null;
-  const step = 15, all = [...pace, ...(zone ? [lo, hi] : [])];
+  const all = [...pace, ...(zone ? [lo, hi] : [])], span = Math.max(...all) - Math.min(...all);
+  const step = span <= 45 ? 15 : span <= 90 ? 30 : 60;
   const mn = Math.floor(Math.min(...all) / step) * step - step, mx = Math.ceil(Math.max(...all) / step) * step;
   const H = (v) => Math.max(4, Math.round((mx - v) / (mx - mn) * 100));
   const ticks = []; for (let v = mn + step; v <= mx; v += step) ticks.push(v);
@@ -298,7 +315,7 @@ function fracHtml(date, dd, planned) {
     <div class="kmbars" style="height:110px">${ticks.map((v) => `<div class="grid" style="top:${100 - H(v)}%"></div>`).join('')}${zone ? `<div class="band" style="top:${100 - H(lo)}%;bottom:${H(hi)}%"></div>` : ''}
     ${pace.map((p) => `<div class="b" style="height:${H(p)}%;background:${zone && p < lo ? '#E2A13B' : zone && p > hi ? '#A9D8EE' : '#1E4D3B'}"></div>`).join('')}</div>
     <div class="xax">${pace.map((_, i) => `<span>${i + 1}</span>`).join('')}</div></div>
-    ${zone ? '' : '<span class="muted small">Pas de séance envoyée ce jour-là : pas d’objectif à comparer.</span>'}
+    ${guessed ? '<span class="muted small">Pas de séance envoyée ce jour-là : objectif calculé avec ta forme actuelle.</span>' : ''}
     <button class="mini" style="align-self:flex-end" data-act="frac-reload" data-id="${esc(run.id)}">Actualiser</button></div>`;
 }
 
