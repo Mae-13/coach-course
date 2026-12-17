@@ -190,7 +190,7 @@ export function isOff(state, date) {
 }
 // Jours de course proposés par défaut pour une semaine (règles de Maé) : jamais deux jours d'affilée
 // si possible, première course le dimanche ou le lundi, une sortie le week-end pour la longue.
-// prevBig : séance dure ou longue la veille de la semaine (samedi d'avant) → pas de course le dimanche.
+// prevBig : course la veille de la semaine (samedi d'avant) → pas de course le dimanche.
 export function pickDays(state, mon, prevBig = false) {
   const n = state.goals.runsPerWeek, idx = [0, 1, 2, 3, 4, 5, 6];
   const ok = idx.filter((i) => !isOff(state, addDays(mon, i)) && !(i === 0 && prevBig));
@@ -362,6 +362,16 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
       const why = bigDone(x.day - 1) ? 'Grosse séance faite ' + dn(x.day - 1) : 'Séance dure prévue ' + dn(x.day - 1);
       if (d != null) { notes.push(why + ' : ' + name.toLowerCase() + ' du ' + dn(x.day) + ' passe au ' + dn(d) + '.'); x.day = d; }
       else if (x.kind === 'easy') { out.splice(out.indexOf(x), 1); notes.push(why + ' : repos le ' + dn(x.day) + ' plutôt qu’un footing.'); }
+    }
+    // Règle de Maé : 1re course de la semaine le dimanche ou le lundi. Si rien n'y est prévu (ex. longue
+    // déplacée plus tard), un footing y passe, sur un jour libre et sans course la veille ni le lendemain.
+    if (!doneDays.length && !Object.keys(over).length) {
+      const runDay = (d) => out.some((y) => y.day === d) || (d < 0 ? !!ctx.prevRun : false);
+      if (!out.some((x) => [0, 1].includes(wd(x.day)))) {
+        const ez = out.filter((x) => x.kind === 'easy' && future(x) && !x.mine).sort((a, b) => b.day - a.day)[0];
+        const d = ez && days7.filter((d) => [0, 1].includes(wd(d)) && free(d, ez) && !runDay(d - 1) && !runDay(d + 1)).sort((a, b) => a - b)[0];
+        if (d != null) ez.day = d;
+      }
     }
     // Nombre de sorties : celles déjà faites comptent.
     const left = Math.max(0, state.goals.runsPerWeek - deleted - doneDays.length);

@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-17.21';
+const APP_VERSION = '2026-12-17.22';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -25,8 +25,9 @@ function weekCfg(mon) {
   // Pas encore réglée : jours choisis par les règles (pas deux jours d'affilée, 1re course dimanche ou lundi…).
   // La veille de la semaine (samedi) : séance dure ou longue faite, ou prévue si elle est à venir.
   const eve = D.ymd(D.addDays(mon, -1)), c = ctx(), dn = c.done[eve];
-  let prevBig = !!(dn && (dn.hard || dn.long || dn.km >= 12));
-  if (!dn && eve > c.today && k > D.ymd(D.monday())) prevBig = week(D.addDays(mon, -7)).sessions.some((x) => x.date === eve && x.kind !== 'easy');
+  // Toute course la veille (pas seulement dure) : pas de course le dimanche, pour éviter deux jours d'affilée.
+  let prevBig = !!dn;
+  if (!dn && eve > c.today && k > D.ymd(D.monday())) prevBig = week(D.addDays(mon, -7)).sessions.some((x) => x.date === eve);
   return { days: C.pickDays(st(), mon, prevBig), quality: 0, long: 0, validated: false };
 }
 function extrasKm(mon) {
@@ -59,7 +60,9 @@ function week(mon = D.monday(), cfg) {
   // Semaine suivante (prévisionnelle) : on tient compte des séances dures encore prévues la semaine en cours.
   if (D.ymd(mon) > D.ymd(D.monday())) {
     c.prev = {};
-    for (const x of week(D.addDays(mon, -7)).sessions) if (x.kind !== 'easy' && x.date > c.today) c.prev[x.date] = { long: x.kind === 'long' };
+    const pw = week(D.addDays(mon, -7)).sessions, eve = D.ymd(D.addDays(mon, -1));
+    for (const x of pw) if (x.kind !== 'easy' && x.date > c.today) c.prev[x.date] = { long: x.kind === 'long' };
+    c.prevRun = pw.some((x) => x.date === eve) || !!c.done[eve];
   }
   const wk = C.buildWeek(st(), mon, cfg || weekCfg(mon), c, extrasKm(mon));
   // Mémorise la séance prévue tant que le jour n'est pas couru : une fois faite, on affiche
