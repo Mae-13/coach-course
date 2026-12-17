@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-17.24';
+const APP_VERSION = '2026-12-17.25';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -420,9 +420,8 @@ const g = st().goals, goalTxt = g.phase === 2 ? '20 km à ' + D.fmtPace(g.pace20
   return `<section class="hero">
       <div class="between"><h1>Ma semaine</h1><a class="goalbtn" href="#plan" aria-label="Mon objectif : ${esc(goalTxt)} par km"><span aria-hidden="true">🎯</span><b>${esc(goalTxt)}</b><span aria-hidden="true">›</span></a></div>
       <div class="row" style="gap:16px;align-items:center"><button class="ringbtn" data-act="km-detail" aria-expanded="${!!ui.kmDetail}" aria-label="Voir le détail des km">${ring(ui.wOff ? wk.km : kmTot, g.minKm, { dark: true })}</button>
-        <div style="flex:1;display:flex;flex-direction:column;gap:4px">${ui.wOff ? `<b style="font-size:17px">${D.fmtKm(wk.km * 1000)} km prévus</b>
-          <span class="sub">Elle s’ajuste après chacune de tes séances.</span>` : `<b style="font-size:17px">${left > 0.05 ? 'Encore ' + D.fmtKm(left * 1000) + ' km' : 'Objectif de la semaine atteint'}</b>
-          <span class="sub">${left > 0.05 ? 'pour tes ' + g.minKm + ' km de la semaine' : D.fmtKm(kmTot * 1000) + ' km faits, bravo'}</span>`}
+        <div style="flex:1;display:flex;flex-direction:column;gap:4px">${ui.wOff ? `<b style="font-size:17px">${D.fmtKm(wk.km * 1000)} km prévus</b>` : `<b style="font-size:17px">${left > 0.05 ? 'Encore ' + D.fmtKm(left * 1000) + ' km' : 'Objectif de la semaine atteint'}</b>
+${left > 0.05 ? '' : `<span class="sub">${D.fmtKm(kmTot * 1000)} km faits, bravo</span>`}`}
           <a class="sub" href="#plan" style="text-decoration:none;margin-top:4px">${esc(blockText(wk.pr))} ${esc(blockWeek(wk.pr))} ›</a></div></div>
       ${ui.kmDetail && !ui.wOff ? kmDetail(mon, runs) : ''}
       <div class="wkhead"><button data-act="wk-go" data-v="0" ${ui.wOff ? '' : 'disabled'} aria-label="Cette semaine">‹</button><span><b>${ui.wOff ? 'Semaine prochaine' : 'Cette semaine'}</b> · ${D.addDays(mon, 0).getDate()}–${D.addDays(mon, 6).getDate()} ${D.addDays(mon, 6).toLocaleDateString('fr-FR', { month: 'short' })}</span><button data-act="wk-go" data-v="1" ${ui.wOff ? 'disabled' : ''} aria-label="Semaine prochaine">›</button></div>
