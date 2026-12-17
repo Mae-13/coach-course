@@ -176,3 +176,8 @@ button.sess{width:100%;border:0;font:inherit;text-align:left;cursor:pointer}
 .zones{display:flex;height:10px;border-radius:99px;overflow:hidden}
 .zl{display:flex;gap:8px;font-size:10.5px;color:var(--muted);flex-wrap:wrap}
 .zl i{display:inline-block;width:8px;height:8px;border-radius:99px;margin-right:4px}
+.kmbars .tline{position:absolute;left:0;right:0;z-index:3;border-top:2px dashed #2F7FA8}
+.kmbars .mline{position:absolute;left:0;right:0;z-index:3;border-top:2px solid #FC5A1E}
+.zl i.lg{width:16px;height:0;border-radius:0;vertical-align:middle}
+.zl i.lg.dash{border-top:2px dashed #2F7FA8}
+.zl i.lg.solid{border-top:2px solid #FC5A1E}
