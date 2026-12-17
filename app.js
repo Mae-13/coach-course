@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-17.15';
+const APP_VERSION = '2026-12-17.16';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -284,10 +284,15 @@ function fracHtml(date, dd, planned) {
   // Mode « Intervalles » de la montre : le trot peut avoir la même durée que l'effort. On sépare
   // les deux groupes par l'allure (le plus grand écart) et on ne garde que les rapides.
   if (reps.length > 2) {
-    const ps = reps.map((x) => x.secs / x.dist * 1000).sort((a, b) => a - b);
-    let gap = 0, cut = null;
-    for (let i = 1; i < ps.length; i++) if (ps[i] - ps[i - 1] > gap) { gap = ps[i] - ps[i - 1]; cut = (ps[i] + ps[i - 1]) / 2; }
-    if (gap > ps[0] * 0.15) reps = reps.filter((x) => x.secs / x.dist * 1000 < cut);
+    // Deux groupes par l'allure (k-moyennes à 2 groupes), on garde le plus rapide s'ils sont bien distincts.
+    const pz = (x) => x.secs / x.dist * 1000, ps = reps.map(pz);
+    let c1 = Math.min(...ps), c2 = Math.max(...ps);
+    for (let it = 0; it < 20; it++) {
+      const a = ps.filter((p) => Math.abs(p - c1) <= Math.abs(p - c2)), b = ps.filter((p) => Math.abs(p - c1) > Math.abs(p - c2));
+      if (!a.length || !b.length) break;
+      c1 = a.reduce((t, p) => t + p, 0) / a.length; c2 = b.reduce((t, p) => t + p, 0) / b.length;
+    }
+    if (c2 - c1 > c1 * 0.08) reps = reps.filter((x) => Math.abs(pz(x) - c1) <= Math.abs(pz(x) - c2));
   }
   if (!reps.length) return '';
   // Pas de séance envoyée ce jour-là : on reprend l'allure que le coach donnerait aujourd'hui pour ce format.
@@ -316,6 +321,7 @@ function fracHtml(date, dd, planned) {
     ${pace.map((p) => `<div class="b" style="height:${H(p)}%;background:${zone && p < lo ? '#E2A13B' : zone && p > hi ? '#A9D8EE' : '#1E4D3B'}"></div>`).join('')}</div>
     <div class="xax">${pace.map((_, i) => `<span>${i + 1}</span>`).join('')}</div></div>
     ${guessed ? '<span class="muted small">Pas de séance envoyée ce jour-là : objectif calculé avec ta forme actuelle.</span>' : ''}
+    <details class="small muted"><summary>Toutes les tranches de la montre (${f.list.length})</summary>${f.list.map((x, i) => `<div>${i + 1}. ${Math.round(x.secs)} s · ${Math.round(x.dist)} m · ${D.fmtPace(x.secs / x.dist * 1000)}/km${reps.includes(x) ? ' ✓' : ''}</div>`).join('')}</details>
     <button class="mini" style="align-self:flex-end" data-act="frac-reload" data-id="${esc(run.id)}">Actualiser</button></div>`;
 }
 
