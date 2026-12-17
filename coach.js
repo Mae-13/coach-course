@@ -183,17 +183,48 @@ export function proposals(state, mon, ctx) {
 
 // Place les séances sur les jours disponibles.
 // ctx.doneDates : dates où une course a été faite ; ctx.today : 'YYYY-MM-DD'.
+// Jour où Maé ne court jamais : jours de la semaine choisis dans ses objectifs, et le 25 décembre chaque année.
+export function isOff(state, date) {
+  const k = ymd(date);
+  return (state.goals.unavail || []).includes(date.getDay()) || k.slice(5) === '12-25';
+}
+// Jours de course proposés par défaut pour une semaine (règles de Maé) : jamais deux jours d'affilée
+// si possible, première course le dimanche ou le lundi, une sortie le week-end pour la longue.
+// prevBig : séance dure ou longue la veille de la semaine (samedi d'avant) → pas de course le dimanche.
+export function pickDays(state, mon, prevBig = false) {
+  const n = state.goals.runsPerWeek, idx = [0, 1, 2, 3, 4, 5, 6];
+  const ok = idx.filter((i) => !isOff(state, addDays(mon, i)) && !(i === 0 && prevBig));
+  let best = null;
+  const visit = (start, pick) => {
+    if (pick.length === Math.min(n, ok.length)) {
+      const adj = pick.filter((d, j) => j && d - pick[j - 1] === 1).length;
+      const wk = pick.some((d) => [0, 6].includes(wd(d))) ? 0 : 5;
+      const first = [0, 1].includes(wd(pick[0])) ? 0 : 8;
+      const gaps = pick.slice(1).map((d, j) => d - pick[j]);
+      const spread = gaps.length ? Math.max(...gaps) - Math.min(...gaps) : 0;
+      const score = adj * 20 + first + wk + spread;
+      if (!best || score < best.score) best = { score, pick: pick.slice() };
+      return;
+    }
+    for (let i = start; i < ok.length; i++) { pick.push(ok[i]); visit(i + 1, pick); pick.pop(); }
+  };
+  visit(0, []);
+  return idx.map((i) => !!best && best.pick.includes(i));
+}
+
 export function buildWeek(state, mon, cfg, ctx, extrasKm) {
   const pr = proposals(state, mon, ctx);
   let weekDoneKm = 0;
   // Jours où elle ne peut jamais courir : jamais de séance du coach. S'il manque des jours,
   // on en prend d'autres, le moins possible collés aux jours déjà choisis.
   const unav = new Set(state.goals.unavail || []);
-  if (unav.size) {
-    const days = cfg.days.map((on, i) => on && !unav.has(wd(i)));
-    const want = Math.min(state.goals.runsPerWeek, 7 - unav.size);
+  const off = (i) => isOff(state, addDays(mon, i));
+  if ([0, 1, 2, 3, 4, 5, 6].some(off)) {
+    const days = cfg.days.map((on, i) => on && !off(i));
+    const nOff = [0, 1, 2, 3, 4, 5, 6].filter(off).length;
+    const want = Math.min(state.goals.runsPerWeek, 7 - nOff);
     while (days.filter(Boolean).length < want) {
-      const c = [0, 1, 2, 3, 4, 5, 6].filter((i) => !days[i] && !unav.has(wd(i)));
+      const c = [0, 1, 2, 3, 4, 5, 6].filter((i) => !days[i] && !off(i));
       if (!c.length) break;
       const near = (i) => (days[i - 1] ? 1 : 0) + (days[i + 1] ? 1 : 0);
       days[c.sort((a, b) => near(a) - near(b) || Math.abs(a - 3) - Math.abs(b - 3))[0]] = true;
@@ -296,7 +327,7 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
     const bigDone = (d) => { const r = doneOn(d); return r && dateOf(d) <= ctx.today && (r.hard || r.long || (r.km >= Math.max(12, longKm * 0.75) && r.long !== false) || out.some((x) => x.day === d && x.kind !== 'easy')); };
     // Semaine suivante : la séance dure prévue le samedi d'avant compte aussi (ctx.prev).
     const afterRun = (d) => (d === 0 && !!(ctx.prev && ctx.prev[dateOf(-1)])) || d > 0 && (bigDone(d - 1) || out.some((x) => x.day === d - 1 && x.kind !== 'easy' && !missed(x) && !doneOn(d - 1)));
-    const free = (d, self) => dateOf(d) >= ctx.today && !(d in over) && !unav.has(wd(d)) && !doneOn(d) && !afterRun(d)
+    const free = (d, self) => dateOf(d) >= ctx.today && !(d in over) && !off(d) && !doneOn(d) && !afterRun(d)
       && !out.some((x) => x !== self && x.day === d && (x.kind !== 'easy' || x.mine))
       && !out.some((x) => x !== self && x.kind !== 'easy' && Math.abs(x.day - d) <= 1 && !missed(x)) || false;
     const place = (k, d) => { const ei = out.findIndex((x) => x !== k && x.day === d && x.kind === 'easy'); if (ei >= 0) out.splice(ei, 1); k.day = d; };

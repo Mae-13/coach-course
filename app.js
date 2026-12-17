@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-17.20';
+const APP_VERSION = '2026-12-17.21';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -22,8 +22,12 @@ function currentP() {
 function weekCfg(mon) {
   const k = D.ymd(mon), w = st().plan.weeks;
   if (w[k]) return w[k];
-  const prev = Object.keys(w).filter((x) => x < k).sort().pop();
-  return { days: prev ? w[prev].days.slice() : [0, 1, 2, 3, 4, 5, 6].map((i) => [2, 5, 0].includes(D.wd(i))), quality: 0, long: 0, validated: false };
+  // Pas encore réglée : jours choisis par les règles (pas deux jours d'affilée, 1re course dimanche ou lundi…).
+  // La veille de la semaine (samedi) : séance dure ou longue faite, ou prévue si elle est à venir.
+  const eve = D.ymd(D.addDays(mon, -1)), c = ctx(), dn = c.done[eve];
+  let prevBig = !!(dn && (dn.hard || dn.long || dn.km >= 12));
+  if (!dn && eve > c.today && k > D.ymd(D.monday())) prevBig = week(D.addDays(mon, -7)).sessions.some((x) => x.date === eve && x.kind !== 'easy');
+  return { days: C.pickDays(st(), mon, prevBig), quality: 0, long: 0, validated: false };
 }
 function extrasKm(mon) {
   const a = D.ymd(mon), b = D.ymd(D.addDays(mon, 7));
