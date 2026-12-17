@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-17.12';
+const APP_VERSION = '2026-12-17.13';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -356,7 +356,7 @@ function viewSemaine() {
     const done = D.runsOn(k, runs).length;
     const fut = k >= today;
     const ex = st().extras.some((e) => e.date === k);
-    return `<button class="day ${i === sel ? 'today' : ''}" data-act="sel-day" data-i="${i}" data-has="${s && fut && !done ? 1 : 0}" data-ok="${fut && !done ? 1 : 0}" aria-pressed="${i === sel}" aria-label="${esc(D.dayN(i))} ${d.getDate()}"><span>${k === today ? '•' + l : l}</span><b>${d.getDate()}</b><span class="dots"><span class="dot" style="background:${done ? '#F2F5EF' : s ? kindColor(s) : 'transparent'};${done ? 'outline:2px solid #7BC6A4' : ''}${!done && !s && ex ? ';display:none' : ''}"></span>${ex ? `<span class="dot" style="background:${C.COLORS.extra}"></span>` : ''}</span></button>`;
+    return `<button class="day ${i === sel ? 'today' : ''} ${k === today ? 'now' : ''}" data-act="sel-day" data-i="${i}" data-has="${s && fut && !done ? 1 : 0}" data-ok="${fut && !done ? 1 : 0}" aria-pressed="${i === sel}" aria-label="${esc(D.dayN(i))} ${d.getDate()}"><span>${l}</span><b>${d.getDate()}</b><span class="dots"><span class="dot" style="background:${done ? '#F2F5EF' : s ? kindColor(s) : 'transparent'};${done ? 'outline:2px solid #7BC6A4' : ''}${!done && !s && ex ? ';display:none' : ''}"></span>${ex ? `<span class="dot" style="background:${C.COLORS.extra}"></span>` : ''}</span></button>`;
   }).join('');
   const selS = wk.sessions.find((x) => x.day === sel);
   const selDone = selDate <= today ? D.dayDone(selDate, runs) : null;
