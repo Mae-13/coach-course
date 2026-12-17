@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-17.4';
+const APP_VERSION = '2026-12-17.5';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -56,7 +56,7 @@ function week(mon = D.monday(), cfg) {
   // ce qui était prévu à ce moment-là, pas un nouveau calcul (douleur notée après, etc.).
   if (!cfg) {
     const log = st().planLog || {}, upd = {};
-    for (const x of wk.sessions) if ((x.date > c.today || (x.date === c.today && !c.done[x.date])) && (!log[x.date] || log[x.date].title !== x.title)) upd[x.date] = { title: x.title, km: x.km, kind: x.kind, zone: zoneOf(x) };
+    for (const x of wk.sessions) if ((x.date > c.today || (x.date === c.today && !c.done[x.date])) && (!log[x.date] || log[x.date].title !== x.title)) upd[x.date] = { title: x.title, km: x.km, kind: x.kind, zone: zoneOf(x), lzone: longZone(x) };
     if (Object.keys(upd).length) D.update((s) => { s.planLog = { ...(s.planLog || {}), ...upd }; });
   }
   return wk;
@@ -191,6 +191,62 @@ const endSwipe = (e) => {
 $view.addEventListener('pointerup', endSwipe);
 $view.addEventListener('pointercancel', endSwipe);
 
+// Zone d'allure de la partie tranquille d'une sortie longue (celle envoyée sur la montre, ±5 %).
+function longZone(s) {
+  const w = (s.steps || []).find((x) => x.kind === 'long' && x.pace);
+  return w ? [Math.round(w.pace * 0.95), Math.round(w.pace * 1.05)] : null;
+}
+// Bilan d'une sortie longue : allure et FC km par km, avec la zone visée le jour J.
+function longHtml(date, dd, planned) {
+  const run = dd.runs.find((r) => String(r.id).startsWith('icu:'));
+  if (!run) return '';
+  const sp = (st().splits || {})[run.id];
+  if (!sp) {
+    if (st().icu && !ui.splitLoad?.[run.id]) { ui.splitLoad = { ...(ui.splitLoad || {}), [run.id]: true }; I.kmSplits(run.id).then(() => render()).catch(() => {}); }
+    return st().icu ? '<span class="muted small">Chargement du bilan…</span>' : '';
+  }
+  const full = sp.filter((x) => !x.part && x.secs > 0);
+  if (full.length < 3) return '';
+  const pace = full.map((x) => x.secs / x.dist * 1000), hr = full.map((x) => x.hr);
+  const lz = ((st().planLog || {})[date] || {}).lzone || (planned && planned.kind === 'long' ? longZone(planned) : null) || (() => { const P = currentP(); return [Math.round(P * 1.15 * 0.95), Math.round(P * 1.15 * 1.05)]; })();
+  const [lo, hi] = lz, ceil = D.easyCeil(), hard = Math.round(D.hrMax().value * 0.85);
+  const f = (v) => D.fmtPace(v);
+  const tot = full.reduce((t, x) => t + x.secs, 0), dist = full.reduce((t, x) => t + x.dist, 0);
+  const hrs = hr.filter(Boolean), avgHr = hrs.length ? Math.round(hrs.reduce((a, b) => a + b) / hrs.length) : null;
+  const step = 15, mn = Math.floor(Math.min(...pace, lo) / step) * step - step, mx = Math.ceil(Math.max(...pace, hi) / step) * step;
+  const H = (v) => Math.max(4, Math.round((mx - v) / (mx - mn) * 100));
+  const ticks = []; for (let v = mn + step; v <= mx; v += step) ticks.push(v);
+  const inZ = pace.filter((p) => p >= lo && p <= hi).length;
+  const bars = pace.map((p) => `<div class="b" style="height:${H(p)}%;background:${p < lo ? '#FC5A1E' : p > hi ? '#A9D8EE' : '#1E4D3B'}"></div>`).join('');
+  const xs = full.map((x) => `<span>${x.km}</span>`).join('');
+  let hrHtml = '';
+  if (hrs.length >= 3) {
+    const hMin = Math.floor(Math.min(...hrs, ceil) / 10) * 10 - 10, hMax = Math.ceil(Math.max(...hrs, ceil) / 10) * 10;
+    const Y = (v) => 70 - (v - hMin) / (hMax - hMin) * 70;
+    const pts = hr.map((v, i) => v ? `${((i + 0.5) / hr.length * 300).toFixed(1)},${Y(v).toFixed(1)}` : '').filter(Boolean).join(' ');
+    const hT = []; for (let v = hMin; v <= hMax; v += 10) hT.push(v);
+    const z0 = Math.round(hrs.filter((v) => v < ceil).length / hrs.length * 100), z2 = Math.round(hrs.filter((v) => v >= hard).length / hrs.length * 100), z1 = 100 - z0 - z2;
+    const third = Math.max(1, Math.floor(hr.length / 3)), a = hr.slice(0, third).filter(Boolean), c = hr.slice(-third).filter(Boolean);
+    const drift = a.length && c.length ? Math.round(c.reduce((x, y) => x + y) / c.length - a.reduce((x, y) => x + y) / a.length) : 0;
+    const pa = pace.slice(0, third), pc_ = pace.slice(-third), pDiff = pc_.reduce((x, y) => x + y) / pc_.length - pa.reduce((x, y) => x + y) / pa.length;
+    const driftTxt = drift >= 5 && pDiff > -10 ? `FC +${drift} bpm entre le début et la fin à allure stable : ${drift >= 10 ? 'de la dérive, signe de fatigue ou de chaleur' : 'un peu de dérive, normal sur une longue'}.` : drift >= 5 ? `FC +${drift} bpm sur la fin, mais tu as accéléré : c'est logique.` : 'FC stable du début à la fin : belle endurance.';
+    hrHtml = `<div class="between" style="margin-top:4px"><b class="small">Fréquence cardiaque</b><span class="pill ${z0 >= 70 ? '' : 'hard'}">${z0} % sous ${ceil}</span></div>
+      <div class="chart"><div class="yax">${hT.map((v) => `<span style="top:${Y(v) / 70 * 100}%">${v}</span>`).join('')}</div>
+      <svg class="hrline" viewBox="0 0 300 70" preserveAspectRatio="none">${hT.map((v) => `<line x1="0" x2="300" y1="${Y(v)}" y2="${Y(v)}" stroke="rgba(0,0,0,.06)"/>`).join('')}<rect x="0" y="${Y(ceil)}" width="300" height="${70 - Y(ceil)}" fill="rgba(123,198,164,.22)"/><line x1="0" x2="300" y1="${Y(ceil)}" y2="${Y(ceil)}" stroke="#1E4D3B" stroke-dasharray="4 3"/><polyline points="${pts}" fill="none" stroke="#C2410C" stroke-width="2.5" stroke-linejoin="round"/></svg>
+      <div class="xax">${xs}</div></div>
+      <span class="muted small" style="text-align:center">km · bpm · pointillé : ta limite facile ${ceil} bpm</span>
+      <div class="zones"><div style="width:${z0}%;background:#7BC6A4"></div><div style="width:${z1}%;background:#E2A13B"></div><div style="width:${z2}%;background:#FF6B4A"></div></div>
+      <div class="zl"><span><i style="background:#7BC6A4"></i>facile &lt;${ceil} · ${z0} %</span><span><i style="background:#E2A13B"></i>soutenu · ${z1} %</span><span><i style="background:#FF6B4A"></i>dur · ${z2} %</span></div>
+      <span class="muted small">${driftTxt}</span>`;
+  }
+  return `<div class="lz"><div class="sum"><div><b>${f(tot / dist * 1000)}/km</b>allure moyenne</div><div><b>${avgHr ? avgHr + ' bpm' : '–'}</b>FC moyenne</div></div>
+    <div class="between"><b class="small">Allure km par km</b><span class="pill ${inZ / pace.length >= 0.7 ? '' : 'hard'}">${inZ}/${pace.length} km dans la zone</span></div>
+    <div class="chart"><div class="yax">${ticks.map((v) => `<span style="top:${100 - H(v)}%">${f(v)}</span>`).join('')}</div>
+    <div class="kmbars">${ticks.map((v) => `<div class="grid" style="top:${100 - H(v)}%"></div>`).join('')}<div class="band" style="top:${100 - H(lo)}%;bottom:${H(hi)}%"></div>${bars}</div>
+    <div class="xax">${xs}</div></div>
+    <span class="muted small" style="text-align:center">km · zone visée ${f(lo)}–${f(hi)}/km</span>${hrHtml}</div>`;
+}
+
 // Zone d'allure visée sur les fractions (la même que celle envoyée sur la montre).
 function zoneOf(s) {
   const w = (s.steps || []).find((x) => ['work', 'tempo', 'goal'].includes(x.kind) && x.pace);
@@ -240,7 +296,7 @@ function doneCard(date, dd, planned) {
   return `<div class="card" style="gap:8px"><div class="between"><span class="pill" style="background:${col};color:#10241B">${esc(label)}</span><span class="muted small">Fait ✓</span></div>
     <div class="big">${D.fmtKm(dd.km * 1000)} km</div>
     <span class="muted small">${dd.fixed ? 'Corrigé par toi' + (parts ? ' · enregistré : ' + esc(parts) : '') : esc(parts)}${planTitle(date, planned) && !dd.kind ? ' · prévu : ' + esc(planTitle(date, planned)) : ''}</span>
-    ${kind === 'quality' ? fracHtml(date, dd, planned) : ''}
+    ${kind === 'quality' ? fracHtml(date, dd, planned) : kind === 'long' ? longHtml(date, dd, planned) : ''}
     <button class="act" data-act="fix-open" aria-pressed="${!!ui.fix}">✎ Modifier cette course</button></div>`;
 }
 function fixEditor(date, dd) {

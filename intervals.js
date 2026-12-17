@@ -73,3 +73,23 @@ export async function fractions(id) {
   update((s) => { s.fractions = s.fractions || {}; s.fractions[id] = { at: new Date().toISOString(), list: out }; });
   return out;
 }
+
+// Allure et FC km par km d'une course, à partir des données seconde par seconde de la montre.
+// Les arrêts (moins de 0,5 m/s) ne comptent pas dans l'allure.
+export async function kmSplits(id) {
+  const r = await call('/activity/' + encodeURIComponent(String(id).replace(/^icu:/, '')) + '/streams?types=time,distance,heartrate');
+  const arr = Array.isArray(r) ? r : [];
+  const S = (t) => (arr.find((x) => x.type === t) || {}).data || [];
+  const t = S('time'), d = S('distance'), h = S('heartrate');
+  const out = [];
+  let k = 1, mov = 0, hs = 0, hn = 0, d0 = 0;
+  for (let i = 1; i < d.length && i < t.length; i++) {
+    const dt = t[i] - t[i - 1], dd = d[i] - d[i - 1];
+    if (dt > 0 && dd / dt > 0.5) mov += dt;
+    if (h[i]) { hs += h[i]; hn++; }
+    if (d[i] >= k * 1000) { out.push({ km: k, secs: mov, dist: d[i] - d0, hr: hn ? Math.round(hs / hn) : null }); k++; mov = 0; hs = 0; hn = 0; d0 = d[i]; }
+  }
+  if (d.length && d[d.length - 1] - d0 >= 300) out.push({ km: k, secs: mov, dist: d[d.length - 1] - d0, hr: hn ? Math.round(hs / hn) : null, part: true });
+  update((s) => { s.splits = s.splits || {}; s.splits[id] = out; });
+  return out;
+}
