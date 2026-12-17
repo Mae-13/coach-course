@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-17.30';
+const APP_VERSION = '2026-12-17.31';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -356,7 +356,7 @@ function doneCard(date, dd, planned) {
   return `<div class="card" style="gap:8px"><div class="between"><span class="pill" style="background:${col};color:#10241B">${esc(label)}</span><span class="muted small">Fait ✓</span></div>
     <div class="big">${D.fmtKm(dd.km * 1000, 2)} km</div>
     ${kind === 'quality' || dd.runs.some((r) => D.HARD_NAME.test(r.name || '')) ? fracHtml(date, dd, planned) : kind === 'long' ? longHtml(date, dd, planned) : ''}
-    <button class="act" style="align-self:flex-end;padding:8px 12px" data-act="fix-open" aria-pressed="${!!ui.fix}" aria-label="Modifier cette course">✎</button></div>`;
+    <button style="align-self:flex-end;padding:4px 8px;background:none;border:0;font-size:24px;line-height:1;color:var(--forest);cursor:pointer" data-act="fix-open" aria-pressed="${!!ui.fix}" aria-label="Modifier cette course">✎</button></div>`;
 }
 function fixEditor(date, dd) {
   const f = ui.fixDraft || (ui.fixDraft = { kind: dd.kind || '', km: String(Math.round(dd.km * 10) / 10).replace('.', ',') });
