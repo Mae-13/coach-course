@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-17.6';
+const APP_VERSION = '2026-12-17.7';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -260,14 +260,16 @@ function fracHtml(date, dd, planned) {
   // c'est-à-dire celui au nom de séance dure, sinon le plus long.
   const icu = dd.runs.filter((r) => String(r.id).startsWith('icu:'));
   const run = icu.find((r) => D.HARD_NAME.test(r.name || '')) || icu.sort((a, b) => b.distC - a.distC)[0];
-  if (!run) return '';
+  if (!run) return `<div class="fracs"><b>Mes fractions</b><span class="muted small">${dd.runs.length ? 'Cette course vient de ton téléphone (export Strava), pas de la montre : pas de détail des fractions.' : 'Aucune course enregistrée par la montre ce jour-là.'}${st().icu ? '' : ' Relie intervals.icu dans Données.'}</span></div>`;
   const zone = ((st().planLog || {})[date] || {}).zone || (planned ? zoneOf(planned) : null);
   const f = (st().fractions || {})[run.id];
   if (!f) {
     if (st().icu && !ui.fracLoad?.[run.id]) {
       ui.fracLoad = { ...(ui.fracLoad || {}), [run.id]: true };
-      I.fractions(run.id).then(() => render()).catch(() => {});
+      I.fractions(run.id).then(() => render()).catch((err) => { ui.fracErr = { ...(ui.fracErr || {}), [run.id]: err.message }; render(); });
     }
+    const err = (ui.fracErr || {})[run.id];
+    if (err) return `<div class="fracs"><b>Mes fractions</b><span class="muted small">Impossible de les récupérer : ${esc(err)}</span><button class="mini" data-act="frac-reload" data-id="${esc(run.id)}">Réessayer</button></div>`;
     return st().icu ? '<span class="muted small">Chargement de tes fractions…</span>' : '';
   }
   if (!f.list.length) return `<div class="fracs"><b>Mes fractions</b><span class="muted small">intervals.icu n’a pas trouvé de fractions dans cette course (pas de circuits enregistrés par la montre).</span><button class="mini" data-act="frac-reload" data-id="${esc(run.id)}">Réessayer</button></div>`;
@@ -299,7 +301,7 @@ function doneCard(date, dd, planned) {
   return `<div class="card" style="gap:8px"><div class="between"><span class="pill" style="background:${col};color:#10241B">${esc(label)}</span><span class="muted small">Fait ✓</span></div>
     <div class="big">${D.fmtKm(dd.km * 1000)} km</div>
     <span class="muted small">${dd.fixed ? 'Corrigé par toi' + (parts ? ' · enregistré : ' + esc(parts) : '') : esc(parts)}${planTitle(date, planned) && !dd.kind ? ' · prévu : ' + esc(planTitle(date, planned)) : ''}</span>
-    ${kind === 'quality' ? fracHtml(date, dd, planned) : kind === 'long' ? longHtml(date, dd, planned) : ''}
+    ${kind === 'quality' || dd.runs.some((r) => D.HARD_NAME.test(r.name || '')) ? fracHtml(date, dd, planned) : kind === 'long' ? longHtml(date, dd, planned) : ''}
     <button class="act" data-act="fix-open" aria-pressed="${!!ui.fix}">✎ Modifier cette course</button></div>`;
 }
 function fixEditor(date, dd) {
@@ -731,7 +733,7 @@ $view.addEventListener('click', async (e) => {
     render();
   }
   if (act === 'run-flag') { const id = b.dataset.id, v = b.dataset.v; D.update((s) => { s.runFlags = s.runFlags || {}; if (v) s.runFlags[id] = v; else delete s.runFlags[id]; }); toast(v === 'ok' ? 'Sortie validée' : v === 'out' ? 'Sortie exclue' : 'Choix annulé'); render(); return; }
-  if (act === 'frac-reload') { const id = b.dataset.id; D.update((s) => { delete (s.fractions || {})[id]; }); ui.fracLoad = {}; render(); return; }
+  if (act === 'frac-reload') { const id = b.dataset.id; D.update((s) => { delete (s.fractions || {})[id]; }); ui.fracLoad = {}; ui.fracErr = {}; render(); return; }
   if (act === 'dismiss') { dismissNote(b.closest('.note')); return; }
   if (act === 'go-day') { ui.sel = Number(b.dataset.i); ui.editDay = false; ui.moving = false; ui.fix = false; ui.fixDraft = null; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
   if (act === 'km-detail') { ui.kmDetail = !ui.kmDetail; render(); }
