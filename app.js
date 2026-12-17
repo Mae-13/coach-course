@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-17.7';
+const APP_VERSION = '2026-12-17.8';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -259,7 +259,9 @@ function fracHtml(date, dd, planned) {
   // Plusieurs enregistrements ce jour-là (ex. fractionné puis récup ajoutée) : on prend le fractionné,
   // c'est-à-dire celui au nom de séance dure, sinon le plus long.
   const icu = dd.runs.filter((r) => String(r.id).startsWith('icu:'));
-  const run = icu.find((r) => D.HARD_NAME.test(r.name || '')) || icu.sort((a, b) => b.distC - a.distC)[0];
+  const hardOnes = icu.filter((r) => D.HARD_NAME.test(r.name || ''));
+  // Échauffement enregistré à part : on garde le morceau le plus rapide, c'est le fractionné.
+  const run = (hardOnes.length ? hardOnes : icu).slice().sort((a, b) => (hardOnes.length ? b.speed - a.speed : b.distC - a.distC))[0];
   if (!run) return `<div class="fracs"><b>Mes fractions</b><span class="muted small">${dd.runs.length ? 'Cette course vient de ton téléphone (export Strava), pas de la montre : pas de détail des fractions.' : 'Aucune course enregistrée par la montre ce jour-là.'}${st().icu ? '' : ' Relie intervals.icu dans Données.'}</span></div>`;
   const zone = ((st().planLog || {})[date] || {}).zone || (planned ? zoneOf(planned) : null);
   const f = (st().fractions || {})[run.id];
