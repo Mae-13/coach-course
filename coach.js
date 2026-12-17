@@ -294,7 +294,8 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
     // Lendemain d'un fractionné ou d'une sortie longue (faits ou prévus) : pas de course.
     // Après un petit footing ou le tapis du kiné, courir reste possible.
     const bigDone = (d) => { const r = doneOn(d); return r && dateOf(d) <= ctx.today && (r.hard || r.long || (r.km >= Math.max(12, longKm * 0.75) && r.long !== false) || out.some((x) => x.day === d && x.kind !== 'easy')); };
-    const afterRun = (d) => d > 0 && (bigDone(d - 1) || out.some((x) => x.day === d - 1 && x.kind !== 'easy' && !missed(x) && !doneOn(d - 1)));
+    // Semaine suivante : la séance dure prévue le samedi d'avant compte aussi (ctx.prev).
+    const afterRun = (d) => (d === 0 && !!(ctx.prev && ctx.prev[dateOf(-1)])) || d > 0 && (bigDone(d - 1) || out.some((x) => x.day === d - 1 && x.kind !== 'easy' && !missed(x) && !doneOn(d - 1)));
     const free = (d, self) => dateOf(d) >= ctx.today && !(d in over) && !unav.has(wd(d)) && !doneOn(d) && !afterRun(d)
       && !out.some((x) => x !== self && x.day === d && (x.kind !== 'easy' || x.mine))
       && !out.some((x) => x !== self && x.kind !== 'easy' && Math.abs(x.day - d) <= 1 && !missed(x)) || false;
@@ -311,14 +312,16 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
     }
     // Deux sorties longues : au moins 6 jours d'écart. Si la dernière a été faite il y a peu
     // (par ex. avancée en milieu de semaine), la prochaine glisse plus tard dans la semaine.
-    const lastLong = Object.entries(ctx.done || {}).filter(([k, r]) => k <= ctx.today && (r.long || (r.km >= 12 && r.long !== false))).map(([k]) => k).sort().pop();
+    const lastLong = [...Object.entries(ctx.done || {}).filter(([k, r]) => k <= ctx.today && (r.long || (r.km >= 12 && r.long !== false))).map(([k]) => k),
+      ...Object.entries(ctx.prev || {}).filter(([, r]) => r.long).map(([k]) => k)].sort().pop();
+    const quiet = !!(ctx.prev && ctx.prev[lastLong]); // longue encore à venir la semaine d'avant : ajustement sans message
     for (const x of out.filter((x) => x.kind === 'long' && future(x) && !x.mine)) {
       if (!lastLong) break;
       const minDate = ymd(addDays(parseYmd(lastLong), 6));
       if (x.date >= minDate && dateOf(x.day) >= minDate) continue;
       const d = days7.filter((d) => dateOf(d) >= minDate && free(d, x) && !out.some((y) => y !== x && y.kind !== 'easy' && Math.abs(y.day - d) <= 1)).sort((a, b) => ([0, 6].includes(wd(a)) ? 0 : 10) - ([0, 6].includes(wd(b)) ? 0 : 10) || b - a)[0];
-      if (d != null) { place(x, d); notes.push('Ta dernière sortie longue date du ' + parseYmd(lastLong).getDate() + ' : la prochaine passe au ' + dn(d) + ', pour garder 6 jours entre les deux.'); }
-      else { const i = out.indexOf(x); out.splice(i, 1, { ...easy(8, pr.pc, false), day: x.day }); notes.push('Ta dernière sortie longue date du ' + parseYmd(lastLong).getDate() + ' : trop tôt pour en refaire une cette semaine, footing à la place.'); }
+      if (d != null) { place(x, d); if (!quiet) notes.push('Ta dernière sortie longue date du ' + parseYmd(lastLong).getDate() + ' : la prochaine passe au ' + dn(d) + ', pour garder 6 jours entre les deux.'); }
+      else { const i = out.indexOf(x); out.splice(i, 1, { ...easy(8, pr.pc, false), day: x.day }); if (!quiet) notes.push('Ta dernière sortie longue date du ' + parseYmd(lastLong).getDate() + ' : trop tôt pour en refaire une cette semaine, footing à la place.'); }
     }
     out.forEach((x) => { x.date = dateOf(x.day); });
     // Repos le lendemain d'un fractionné ou d'une sortie longue.

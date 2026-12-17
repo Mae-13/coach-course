@@ -182,3 +182,7 @@ button.sess{width:100%;border:0;font:inherit;text-align:left;cursor:pointer}
 .zl i.lg{width:16px;height:0;border-radius:0;vertical-align:middle}
 .zl i.lg.dash{border-top:2px dashed #2F7FA8}
 .zl i.lg.solid{border-top:2px solid #FC5A1E}
+.wkhead{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--onforest);font-size:13px}
+.wkhead button{background:rgba(255,255,255,.12);color:var(--onforest);border:0;border-radius:99px;width:34px;height:34px;font-size:20px;line-height:1;cursor:pointer}
+.wkhead button:disabled{opacity:.3;cursor:default}
+.hero{touch-action:pan-y}

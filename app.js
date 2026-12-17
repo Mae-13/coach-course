@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-17.19';
+const APP_VERSION = '2026-12-17.20';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -51,7 +51,13 @@ function ctx() {
 }
 function week(mon = D.monday(), cfg) {
   ensureStart();
-  const c = ctx(), wk = C.buildWeek(st(), mon, cfg || weekCfg(mon), c, extrasKm(mon));
+  const c = ctx();
+  // Semaine suivante (prévisionnelle) : on tient compte des séances dures encore prévues la semaine en cours.
+  if (D.ymd(mon) > D.ymd(D.monday())) {
+    c.prev = {};
+    for (const x of week(D.addDays(mon, -7)).sessions) if (x.kind !== 'easy' && x.date > c.today) c.prev[x.date] = { long: x.kind === 'long' };
+  }
+  const wk = C.buildWeek(st(), mon, cfg || weekCfg(mon), c, extrasKm(mon));
   // Mémorise la séance prévue tant que le jour n'est pas couru : une fois faite, on affiche
   // ce qui était prévu à ce moment-là, pas un nouveau calcul (douleur notée après, etc.).
   if (!cfg) {
@@ -366,12 +372,14 @@ function moveChooser(wk, sel, mon, today, runs) {
   return `<div class="card" style="gap:8px"><b>Vers quel jour ?</b>${chips || '<span class="muted">Plus de jour libre cette semaine.</span>'}</div>`;
 }
 
+// Semaine affichée sur l'accueil : celle en cours, ou la suivante (balayage / flèches).
+const homeMon = () => D.addDays(D.monday(), 7 * (ui.wOff || 0));
 function viewSemaine() {
-  const mon = D.monday(), today = D.ymd(new Date());
+  const mon = homeMon(), today = D.ymd(new Date());
   const wk = week(mon), runs = D.cleanRuns();
   const kmDone = D.weekKm(mon, runs) / 1000;
   const todayIdx = Math.round((D.parseYmd(today) - mon) / 864e5);
-  const sel = ui.sel ?? todayIdx;
+  const sel = ui.sel ?? (ui.wOff ? 0 : todayIdx);
   const selDate = D.ymd(D.addDays(mon, sel));
   const dayHtml = [0, 1, 2, 3, 4, 5, 6].map((i) => { const l = D.dayL(i);
     const d = D.addDays(mon, i), k = D.ymd(d);
@@ -404,11 +412,13 @@ const g = st().goals, goalTxt = g.phase === 2 ? '20 km à ' + D.fmtPace(g.pace20
   const left = Math.max(0, g.minKm - kmTot);
   return `<section class="hero">
       <div class="between"><h1>Ma semaine</h1><a class="goalbtn" href="#plan" aria-label="Mon objectif : ${esc(goalTxt)} par km"><span aria-hidden="true">🎯</span><b>${esc(goalTxt)}</b><span aria-hidden="true">›</span></a></div>
-      <div class="row" style="gap:16px;align-items:center"><button class="ringbtn" data-act="km-detail" aria-expanded="${!!ui.kmDetail}" aria-label="Voir le détail des km">${ring(kmTot, g.minKm, { dark: true })}</button>
-        <div style="flex:1;display:flex;flex-direction:column;gap:4px"><b style="font-size:17px">${left > 0.05 ? 'Encore ' + D.fmtKm(left * 1000) + ' km' : 'Objectif de la semaine atteint'}</b>
-          <span class="sub">${left > 0.05 ? 'pour tes ' + g.minKm + ' km de la semaine' : D.fmtKm(kmTot * 1000) + ' km faits, bravo'}</span>
+      <div class="row" style="gap:16px;align-items:center"><button class="ringbtn" data-act="km-detail" aria-expanded="${!!ui.kmDetail}" aria-label="Voir le détail des km">${ring(ui.wOff ? wk.km : kmTot, g.minKm, { dark: true })}</button>
+        <div style="flex:1;display:flex;flex-direction:column;gap:4px">${ui.wOff ? `<b style="font-size:17px">${D.fmtKm(wk.km * 1000)} km prévus</b>
+          <span class="sub">Elle s’ajuste après chacune de tes séances.</span>` : `<b style="font-size:17px">${left > 0.05 ? 'Encore ' + D.fmtKm(left * 1000) + ' km' : 'Objectif de la semaine atteint'}</b>
+          <span class="sub">${left > 0.05 ? 'pour tes ' + g.minKm + ' km de la semaine' : D.fmtKm(kmTot * 1000) + ' km faits, bravo'}</span>`}
           <a class="sub" href="#plan" style="text-decoration:none;margin-top:4px">${esc(blockText(wk.pr))} ${esc(blockWeek(wk.pr))} ›</a></div></div>
-      ${ui.kmDetail ? kmDetail(mon, runs) : ''}
+      ${ui.kmDetail && !ui.wOff ? kmDetail(mon, runs) : ''}
+      <div class="wkhead"><button data-act="wk-go" data-v="0" ${ui.wOff ? '' : 'disabled'} aria-label="Cette semaine">‹</button><span><b>${ui.wOff ? 'Semaine prochaine' : 'Cette semaine'}</b> · ${D.addDays(mon, 0).getDate()}–${D.addDays(mon, 6).getDate()} ${D.addDays(mon, 6).toLocaleDateString('fr-FR', { month: 'short' })}</span><button data-act="wk-go" data-v="1" ${ui.wOff ? 'disabled' : ''} aria-label="Semaine prochaine">›</button></div>
       <div class="week">${dayHtml}</div>
     </section>
     <section class="pad">
@@ -738,7 +748,7 @@ $view.addEventListener('click', async (e) => {
   if (act === 'pick') { ui.cfg[b.dataset.f] = Number(b.dataset.v); render(); }
   if (act === 'save-plan' || act === 'send-week') {
     const home = act === 'send-week';
-    const mon = home ? D.monday() : ui.planMon, k = D.ymd(mon), cfg = { ...(home ? weekCfg(mon) : ui.cfg), validated: true };
+    const mon = home ? homeMon() : ui.planMon, k = D.ymd(mon), cfg = { ...(home ? weekCfg(mon) : ui.cfg), validated: true };
     D.update((s) => { s.plan.weeks[k] = cfg; });
     if (st().icu) {
       b.disabled = true; b.textContent = 'Envoi vers la montre…';
@@ -764,7 +774,7 @@ $view.addEventListener('click', async (e) => {
   if (act === 'fix-open') { ui.fix = !ui.fix; ui.fixDraft = null; render(); }
   if (act === 'fix-kind') { const km = document.getElementById('fix-km'); if (km) ui.fixDraft.km = km.value; ui.fixDraft.kind = ui.fixDraft.kind === b.dataset.v ? '' : b.dataset.v; render(); }
   if (act === 'fix-save' || act === 'fix-reset') {
-    const mon = D.monday(), date = D.ymd(D.addDays(mon, ui.sel ?? Math.round((D.parseYmd(D.ymd(new Date())) - mon) / 864e5)));
+    const mon = homeMon(), date = D.ymd(D.addDays(mon, ui.sel ?? (ui.wOff ? 0 : Math.round((D.parseYmd(D.ymd(new Date())) - mon) / 864e5))));
     const km = parseFloat(String(document.getElementById('fix-km')?.value || '').replace(',', '.'));
     D.update((s) => { s.dayFix = s.dayFix || {};
       if (act === 'fix-reset') delete s.dayFix[date];
@@ -777,6 +787,7 @@ $view.addEventListener('click', async (e) => {
   if (act === 'frac-reload') { const id = b.dataset.id; D.update((s) => { delete (s.fractions || {})[id]; }); ui.fracLoad = {}; ui.fracErr = {}; render(); return; }
   if (act === 'dismiss') { dismissNote(b.closest('.note')); return; }
   if (act === 'go-day') { ui.sel = Number(b.dataset.i); ui.editDay = false; ui.moving = false; ui.fix = false; ui.fixDraft = null; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  if (act === 'wk-go') { ui.wOff = Number(b.dataset.v); ui.sel = undefined; ui.editDay = false; ui.moving = false; ui.fix = false; ui.kmDetail = false; render(); return; }
   if (act === 'km-detail') { ui.kmDetail = !ui.kmDetail; render(); }
   if (act === 'sync-now') { await doSync(b); }
   if (act === 'edit-day') { ui.editDay = !ui.editDay; ui.moving = false; render(); }
@@ -790,7 +801,7 @@ $view.addEventListener('click', async (e) => {
     if (!c.name) c.name = (c.reps > 1 ? c.reps + ' × ' : '') + c.val + ' ' + ({ min: 'min', s: 's', m: 'm', km: 'km' }[c.unit]) + ' ' + C.CUSTOM_PACES[c.pace].toLowerCase();
     D.update((s) => { s.customs = s.customs || []; if (idx != null) s.customs[idx] = c; else s.customs.push(c); });
     ui.cw = null;
-    const mon = D.monday(), day = ui.sel ?? Math.round((D.parseYmd(D.ymd(new Date())) - mon) / 864e5);
+    const mon = homeMon(), day = ui.sel ?? (ui.wOff ? 0 : Math.round((D.parseYmd(D.ymd(new Date())) - mon) / 864e5));
     await changeDays((over) => { over[day] = { t: 'c', c }; }, [day], 'Séance « ' + c.name + ' » ajoutée');
     return;
   }
@@ -866,7 +877,7 @@ function overOf(s, pr) {
   return { t: 'e', km: Math.max(3, Math.round(s.km)), s: /lignes droites/.test(s.title) };
 }
 async function changeDays(mutate, days, msg) {
-  const mon = D.monday(), k = D.ymd(mon), today = D.ymd(new Date());
+  const mon = homeMon(), k = D.ymd(mon), today = D.ymd(new Date());
   const before = week(mon).sessions;
   const cfg = structuredClone(weekCfg(mon));
   cfg.over = cfg.over || {};
@@ -891,7 +902,7 @@ async function changeDays(mutate, days, msg) {
 // Déplace la séance du jour « from » vers « to ». S'il y avait déjà une séance, les deux s'échangent.
 async function moveSession(from, to) {
   if (from === to) return;
-  const mon = D.monday(), today = D.ymd(new Date());
+  const mon = homeMon(), today = D.ymd(new Date());
   const wk = week(mon), a = wk.sessions.find((x) => x.day === from), b = wk.sessions.find((x) => x.day === to);
   if (!a || D.ymd(D.addDays(mon, to)) < today) return;
   ui.sel = to;
@@ -900,6 +911,13 @@ async function moveSession(from, to) {
     over[from] = b && D.ymd(D.addDays(mon, from)) >= today ? overOf(b, wk.pr) : { t: 'r' };
   }, [from, to], b ? 'Séances échangées' : 'Séance déplacée au ' + D.dayN(to).toLowerCase());
 }
+// Balayer la semaine (gauche / droite) pour passer à la semaine suivante ou revenir.
+let wsw = null;
+$view.addEventListener('pointerdown', (e) => { if (e.target.closest('.hero') && !e.target.closest('.day[data-has="1"]') && location.hash.replace('#', '') in { '': 1, semaine: 1 }) wsw = { x: e.clientX, y: e.clientY }; });
+$view.addEventListener('pointerup', (e) => {
+  if (!wsw) return; const dx = e.clientX - wsw.x, dy = e.clientY - wsw.y; wsw = null;
+  if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) { const v = dx < 0 ? 1 : 0; if (v !== (ui.wOff || 0)) { ui.wOff = v; ui.sel = undefined; ui.editDay = false; ui.moving = false; ui.fix = false; render(); } }
+});
 // Glisser une séance d'un jour à l'autre dans la bande des jours (doigt ou souris).
 let drag = null, dragJustEnded = false;
 function dayAt(x, y) { const el = document.elementFromPoint(x, y); const d = el && el.closest('.day'); return d ? Number(d.dataset.i) : null; }
