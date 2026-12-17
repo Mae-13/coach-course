@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-17.11';
+const APP_VERSION = '2026-12-17.12';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -292,13 +292,12 @@ function fracHtml(date, dd, planned) {
   const ticks = []; for (let v = mn + step; v <= mx; v += step) ticks.push(v);
   const inZ = zone ? pace.filter((p) => p >= lo && p <= hi).length : 0;
   const lenTxt = ref.dist ? (ref.dist >= 1000 ? D.fmtKm(ref.dist) + ' km' : Math.round(ref.dist) + ' m') : Math.round(ref.secs) + ' s';
-  return `<div class="lz"><div class="sum"><div><b>${D.fmtPace(med)}/km</b>médiane de tes ${reps.length}${zone ? `<br>objectif du coach : ${D.fmtPace(target)}` : ''}</div><div><b>± ${Math.round(sd)} s</b>régularité</div></div>
+  return `<div class="lz"><div class="sum"><div><b>${D.fmtPace(med)}/km</b>${zone ? `objectif : ${D.fmtPace(target)}` : 'ta médiane'}</div><div><b>± ${Math.round(sd)} s</b>régularité</div></div>
     <div class="between"><b class="small">Tes ${reps.length} × ${lenTxt}</b>${zone ? `<span class="pill ${inZ / reps.length >= 0.7 ? '' : 'hard'}">${inZ}/${reps.length} dans la zone</span>` : ''}</div>
     <div class="chart"><div class="yax">${ticks.map((v) => `<span style="top:${100 - H(v)}%">${D.fmtPace(v)}</span>`).join('')}</div>
-    <div class="kmbars" style="height:110px">${ticks.map((v) => `<div class="grid" style="top:${100 - H(v)}%"></div>`).join('')}${zone ? `<div class="band" style="top:${100 - H(lo)}%;bottom:${H(hi)}%"></div>` : ''}<div class="mline" style="top:${100 - H(med)}%"></div>
+    <div class="kmbars" style="height:110px">${ticks.map((v) => `<div class="grid" style="top:${100 - H(v)}%"></div>`).join('')}${zone ? `<div class="band" style="top:${100 - H(lo)}%;bottom:${H(hi)}%"></div>` : ''}
     ${pace.map((p) => `<div class="b" style="height:${H(p)}%;background:${zone && p < lo ? '#E2A13B' : zone && p > hi ? '#A9D8EE' : '#1E4D3B'}"></div>`).join('')}</div>
     <div class="xax">${pace.map((_, i) => `<span>${i + 1}</span>`).join('')}</div></div>
-    <div class="zl" style="justify-content:center"><span><i class="lg solid"></i>ta médiane</span>${zone ? `<span>zone du coach ${D.fmtPace(lo)}–${D.fmtPace(hi)}/km (pointillés verts)</span>` : ''}</div>
     ${zone ? '' : '<span class="muted small">Pas de séance envoyée ce jour-là : pas d’objectif à comparer.</span>'}
     <button class="mini" style="align-self:flex-end" data-act="frac-reload" data-id="${esc(run.id)}">Actualiser</button></div>`;
 }
