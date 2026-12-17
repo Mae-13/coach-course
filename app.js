@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-17.25';
+const APP_VERSION = '2026-12-17.26';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -431,13 +431,13 @@ ${left > 0.05 ? '' : `<span class="sub">${D.fmtKm(kmTot * 1000)} km faits, bravo
       ${notesHtml(wk.notes, mon)}
       ${!st().icu ? `<div class="note info">Relie intervals.icu dans l’onglet <a href="#donnees">Données</a> : tes courses Garmin arrivent seules et tes séances partent sur la montre.</div>` : ''}
       <div class="between"><span class="label">${selDate === today ? 'Aujourd’hui · ' : ''}${esc(D.dayLabel(D.addDays(mon, sel)))}</span>${(selS && selDate >= today && !D.runsOn(selDate, runs).length) || selDone ? '' : `<button class="pill lake" style="border:0;cursor:pointer" data-act="edit-day">${ui.editDay ? 'Fermer' : 'Ajouter une séance'}</button>`}</div>
-      ${selDone ? doneCard(selDate, selDone, selS) : selS ? card(selS) : `<div class="card"><span class="muted">Repos ce jour-là. Touche « Ajouter une séance » si tu veux courir ce jour-là.</span></div>`}
+      ${selDone ? doneCard(selDate, selDone, selS) : selS ? card(selS) : `<div class="card"><span class="muted">Repos ce jour-là 😉</span></div>`}
       ${selDone && ui.fix ? fixEditor(selDate, selDone) : ''}
       ${extras.filter((e) => e.date === selDate).map((e) => `<div class="sess"><span class="bar" style="background:${C.COLORS.extra}"></span><span style="flex:1"><span class="t" style="display:block">${esc(e.type)}</span><span class="d">${e.km ? D.fmtKm(e.km * 1000) + ' km · ' : ''}ajoutée par toi</span></span><button class="act del" style="padding:8px 10px" data-act="del-extra" data-i="${st().extras.indexOf(e)}">🗑 Supprimer</button></div>`).join('')}
       ${selS && selDate >= today && !D.runsOn(selDate, runs).length ? `<div class="acts"><button class="act" data-act="move-start" aria-pressed="${!!ui.moving}">⇄ Déplacer</button><button class="act" data-act="edit-day" aria-pressed="${!!ui.editDay}">✎ Changer</button><button class="act del" data-act="del-day" data-d="${sel}">🗑 Supprimer</button></div>` : ''}
       ${ui.moving && selS ? moveChooser(wk, sel, mon, today, runs) : ''}
       ${ui.editDay ? dayEditor(wk, sel) : ''}
-      ${D.runsOn(today, runs).length ? (fbOn(today) ? `<a class="muted small" style="text-align:center" href="#ressenti/${esc(fbOn(today))}">Ressenti noté ✓ (toucher pour modifier)</a>` : `<a class="btn" href="#ressenti/date:${today}">Noter mon ressenti</a>`) : ''}
+      ${D.runsOn(today, runs).length ? (fbOn(today) ? `<a class="muted small" style="text-align:center" href="#ressenti/${esc(fbOn(today))}">Ressenti noté ✓</a>` : `<a class="btn" href="#ressenti/date:${today}">Noter mon ressenti</a>`) : ''}
       ${(() => { const todo = wk.sessions.filter((x) => x.date >= today && !D.runsOn(x.date, runs).length);
         const unsent = st().icu ? todo.filter((x) => !st().sent[x.key]).length : 0;
         const valid = weekCfg(mon).validated;
@@ -472,7 +472,7 @@ function viewSeance(key) {
       <div class="note">Pourquoi celle-ci : ${esc(s.why)} Si une douleur atteint 3/5, passe en trot et note-le.</div>
       ${st().icu ? `<button class="btn" data-act="send-one" data-key="${esc(key)}">${st().sent[key] ? 'Renvoyer sur ma montre' : 'Envoyer sur ma montre'}</button>${st().sent[key] ? '<span class="muted small">Envoyée ✓ Elle apparaît dans Garmin Connect, puis sur la montre à la prochaine synchro (Entraînement > Exercices programmés).</span>' : ''}`
         : `<button class="btn" data-act="copy-garmin" data-key="${esc(key)}">Copier pour Garmin Connect</button><span class="muted small">Relie intervals.icu (onglet Données) pour l’envoyer directement sur ta montre.</span>`}
-      ${(() => { const k = done ? 'act:' + done.id : key; return st().feedback[k] ? `<a class="muted small" style="text-align:center" href="#ressenti/${esc(k)}">Ressenti noté ✓ (toucher pour modifier)</a>` : `<a class="btn ghost" href="#ressenti/${esc(k)}">${done ? 'Noter mon ressenti' : 'J’ai terminé, noter mon ressenti'}</a>`; })()}
+      ${(() => { const k = done ? 'act:' + done.id : key; return st().feedback[k] ? `<a class="muted small" style="text-align:center" href="#ressenti/${esc(k)}">Ressenti noté ✓</a>` : `<a class="btn ghost" href="#ressenti/${esc(k)}">${done ? 'Noter mon ressenti' : 'J’ai terminé, noter mon ressenti'}</a>`; })()}
       <details><summary class="muted">Voir la séance en texte</summary><pre class="copy">${esc(st().icu ? C.icuText(s) : C.garminText(s))}</pre></details>
     </section>`;
 }
