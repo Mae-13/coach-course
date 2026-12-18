@@ -379,11 +379,11 @@ export function milestones(list = cleanRuns()) {
   // Ordre et règles choisis par Maé (18/12) : prédiction (ou course) pour les paliers intermédiaires,
   // vraie course pour le 5 km et pour l'objectif final.
   const steps = [
-    { id: '10k-620', dist: 10000, pace: 380, via: 'pred', label: '10 km à 6:20/km', msg: 'Ta forme vaut maintenant 10 km à 6:20/km. Plus de 15 secondes gagnées au kilo depuis ton record de décembre !' },
-    { id: '5k-600', dist: 5000, pace: 360, via: 'run', label: '5 km sous 6:00/km', msg: 'Tu as couru 5 km sous les 6:00/km. La vitesse est là, maintenant on l’étire sur la distance !' },
-    { id: '10k-610', dist: 10000, pace: 370, via: 'pred', label: '10 km à 6:10/km', msg: '10 km à 6:10/km : tu te rapproches des 6:00. Ton endurance à allure progresse !' },
-    { id: '10k-600', dist: 10000, pace: 360, via: 'pred', label: '10 km sous 6:00/km', msg: '10 km sous 6:00/km : le cap symbolique est passé. L’objectif n’est plus très loin !' },
-    { id: '10k-goal', dist: 10000, pace: g, via: 'run', final: true, label: '10 km à ' + fmtPace(g) + '/km', msg: 'Objectif atteint : 10 km à ' + fmtPace(g) + '/km ! Tout ce travail paie. 🏆' },
+    { id: '10k-620', dist: 10000, pace: 380, via: 'pred', label: '10 km à 6:20/km', msg: 'Plus de 15 secondes gagnées au kilo depuis ton record de décembre !' },
+    { id: '5k-600', dist: 5000, pace: 360, via: 'run', label: '5 km sous 6:00/km', msg: 'La vitesse est là, maintenant on l’étire sur la distance !' },
+    { id: '10k-610', dist: 10000, pace: 370, via: 'pred', label: '10 km à 6:10/km', msg: 'Tu te rapproches des 6:00. Ton endurance à allure progresse !' },
+    { id: '10k-600', dist: 10000, pace: 360, via: 'pred', label: '10 km sous 6:00/km', msg: 'Le cap symbolique est passé. L’objectif n’est plus très loin !' },
+    { id: '10k-goal', dist: 10000, pace: g, via: 'run', final: true, label: '10 km à ' + fmtPace(g) + '/km', msg: 'Tout ce travail paie. 🏆' },
   ].filter((m) => m.final || m.pace > g + 0.5);
   // Mêmes garde-fous que les records : pas de tapis, pas de fractionné, pas de mesure douteuse ou aberrante.
   const all = list.filter((a) => a.distC >= 1600 && !a.trainer && !a.suspect).map((a) => vdot(a.distC, a.moving)).sort((x, y) => y - x);

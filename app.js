@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-18.3';
+const APP_VERSION = '2026-12-18.4';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -140,7 +140,7 @@ function checkPaliers() {
 function celebrate(m) {
   const el = document.createElement('div');
   el.className = 'celebrate';
-  el.innerHTML = `<canvas></canvas><div class="celcard"><div class="celemoji">🎉</div><span class="pill lake" style="align-self:center">Palier atteint</span><h2>${esc(m.label)}</h2><p>${esc(m.msg)}</p><button class="btn" data-act="cel-close">Continuer</button></div>`;
+  el.innerHTML = `<canvas></canvas><div class="celcard"><span class="pill lake" style="align-self:center">Palier atteint</span><h2>${esc(m.label)}</h2><p>${esc(m.msg)}</p><button class="btn" data-act="cel-close">Continuer</button></div>`;
   document.body.appendChild(el);
   el.addEventListener('click', (e) => { if (e.target.closest('[data-act=cel-close]')) el.remove(); });
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
