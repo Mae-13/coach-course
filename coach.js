@@ -6,8 +6,10 @@ import { addDays, ymd, parseYmd, fmtPace, fmtDur, wd, dayN as dayName } from './
 export const COLORS = { warm: '#7BC6A4', work: '#FF6B4A', hill: '#2F7FA8', tempo: '#E2A13B', goal: '#FC5A1E', rec: '#C9D8CF', cool: '#7BC6A4', easy: '#7BC6A4', long: '#2F7FA8', extra: '#3FA46A' };
 
 // Types de séance de qualité.
-const T = { VITESSE: 0, COTES: 1, MINUTE: 2, SEUIL: 3, SPE10: 4, SPE20: 5 };
-const NAMES = ['30/30', 'Côtes', '1 min et 400 m', 'Seuil', 'Allure 10 km', 'Allure 20 km'];
+const T = { VITESSE: 0, COTES: 1, MINUTE: 2, SEUIL: 3, SPE10: 4, SPE20: 5, MILLE: 6, SOUSSEUIL: 7, PYRAMIDE: 8 };
+const NAMES = ['30/30', 'Côtes', '1 min et 400 m', 'Seuil', 'Allure 10 km', 'Allure 20 km', '1000 m', 'Sous-seuil', 'Pyramide'];
+// Séances en plus, proposées au choix chaque semaine (jamais conseillées par défaut).
+const EXTRAS = [T.MILLE, T.SOUSSEUIL, T.PYRAMIDE];
 
 // Phases : d'abord le 10 km, puis le 20 km. Blocs de 4 semaines, la 4e plus légère.
 export const PHASES = {
@@ -87,6 +89,26 @@ function quality(type, lvl, pc, trim = 1) {
       why: o.fast ? 'Des fractions longues un peu plus rapides que ton objectif : le cœur du travail pour le 10 km.' : 'Le seuil : une allure soutenue mais tenable, qui fait reculer la fatigue sur 10 et 20 km.',
       steps: [warm(pc), rep('tempo', n + ' × ' + (o.fast ? '1 km' : Math.round(secs / 60) + ' min'), o.fast ? 'Un peu plus vite que ton allure objectif' : 'Soutenu mais contrôlé, tu peux dire quelques mots', { secs, dist: o.dist, reps: n, pace: o.fast ? pc.p1k : pc.seuil }), rep('rec', Math.round(o.rec / 60) + ' min de trot', 'Récupération active', { secs: o.rec, reps: n, pace: pc.jog }), cool(pc)] };
   }
+  if (type === T.MILLE) {
+    const n = n_([4, 5, 5, 6][L]);
+    return { title: n + ' × 1000 m', tag: 'Seuil', why: 'Des 1000 m un peu plus vite que ton objectif.',
+      steps: [warm(pc), rep('work', n + ' × 1000 m', 'Allure 5 à 10 km, régulière', { dist: 1000, reps: n, pace: pc.p1k }), rep('rec', '2 min de trot', 'Récupération active', { secs: 120, reps: n, pace: pc.jog }), cool(pc)] };
+  }
+  if (type === T.SOUSSEUIL) {
+    const n = n_([6, 7, 8, 6][L]);
+    return { title: n + ' × 4 min sous le seuil', tag: 'Seuil', why: 'Juste sous le seuil, avec des récups courtes : beaucoup de temps à bonne allure, peu de fatigue.',
+      steps: [warm(pc), rep('tempo', n + ' × 4 min', 'Juste sous le seuil, facile à contrôler', { secs: 240, reps: n, pace: pc.seuil * 1.03 }), rep('rec', '1 min de trot', 'Récupération courte', { secs: 60, reps: n, pace: pc.jog }), cool(pc)] };
+  }
+  if (type === T.PYRAMIDE) {
+    const ds = trim < 1 ? [200, 400, 600, 400, 200] : [200, 400, 600, 800, 600, 400, 200];
+    const steps = [warm(pc)];
+    ds.forEach((d, i) => {
+      steps.push(rep('work', d + ' m', i ? '' : 'Vite et régulier', { dist: d, pace: pc.i1 }));
+      if (i < ds.length - 1) { const r = Math.round(d / 1000 * pc.i1 / 2 / 15) * 15 || 30; const rs = Math.max(30, r); steps.push(rep('rec', (rs < 60 ? rs + ' s' : fmtDur(rs)) + ' de trot', '', { secs: rs, pace: pc.jog })); }
+    });
+    steps.push(cool(pc));
+    return { title: 'Pyramide ' + ds[0] + ' → ' + Math.max(...ds) + ' m', tag: 'Vitesse', why: 'Des fractions qui s’allongent puis raccourcissent.', steps };
+  }
   if (type === T.SPE10) {
     const o = [{ n: 5, km: 1, rec: 90 }, { n: 4, km: 2, rec: 120 }, { n: 3, km: 3, rec: 150 }, { test: true }][L];
     if (o.test && trim >= 1) {
@@ -158,6 +180,7 @@ export function proposals(state, mon, ctx) {
     qual.unshift({ ...t5, kind: 'quality', type: 'test5', rec: true });
     qual[1].rec = false; qual.length = 3;
   }
+  EXTRAS.forEach((b) => qual.push({ ...finish(quality(b, Math.min(lvl, 1), pc, trim)), kind: 'quality', type: b, rec: false }));
   // Sortie longue : au moins 16 km (choix de Maé, pour garder le 20 km à portée),
   // progression dans le bloc, semaine 4 plus courte. Étape 20 km : le 20 km une fois par bloc (≈ 1 fois par mois).
   const base = state.goals.phase === 2 ? [17, 18, 20, 15] : [16, 17, 18, 15];
@@ -253,7 +276,7 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
     // Jamais la veille de la sortie longue si possible, un jour facile autour (principe dur / facile).
     const score = (d) => { if (longDay == null) return Math.abs(wd(d) - 2); const gap = (longDay - d + 7) % 7, after = (d - longDay + 7) % 7; return (gap >= 2 && after >= 2 ? 0 : 10) + Math.abs(wd(d) - 2); };
     qd = rest.slice().sort((a, b) => score(a) - score(b))[0];
-    let q = pr.qual[Math.min(cfg.quality ?? 0, 2)];
+    let q = pr.qual[Math.min(cfg.quality ?? 0, pr.qual.length - 1)];
     if (ctx.pain.max >= 4 || ctx.pain.n3 >= 2) {
       notes.push('Douleur forte ou répétée : la séance de qualité devient un footing. Si ça persiste, parles-en à ton kiné.');
       q = easy(6, pr.pc, false);
@@ -449,7 +472,8 @@ export function icuText(s) {
       out.push('');
     } else {
       out.push((st.kind === 'warm' ? 'Échauffement' : st.kind === 'cool' ? 'Retour au calme' : st.t));
-      out.push('- ' + durTxt(st) + target(st, st.kind === 'goal' ? 0.015 : st.kind === 'tempo' ? 0.03 : 0.05));
+      out.push('- ' + durTxt(st) + target(st, st.kind === 'goal' ? 0.015 : st.kind === 'tempo' ? 0.03 : st.kind === 'work' ? 0.03 : 0.05));
+      if (next && next.kind === 'rec') out.push('- ' + durTxt(next) + ' ' + pp(next.pace * 0.95) + '-' + pp(next.pace * 1.25) + ' Pace');
       out.push('');
     }
   }
