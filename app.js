@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-17.31';
+const APP_VERSION = '2026-12-18.1';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -42,13 +42,15 @@ function ctx() {
   // Courses faites, jour par jour : km et « dure » (nom de fractionné, ou allure plus vive que le seuil).
   const done = {};
   for (const r of runs) {
-    const k = r.start.slice(0, 10), o = done[k] || (done[k] = { km: 0, hard: false });
+    const k = r.start.slice(0, 10), o = done[k] || (done[k] = { km: 0, hard: false, trainer: true });
     o.km += r.distC / 1000;
-    if (D.HARD_NAME.test(r.name || '') || (r.distC >= 3000 && isFinite(P) && r.moving / r.distC * 1000 < P * 1.02)) o.hard = true;
+    if (!r.trainer) o.trainer = false; // jour « tapis » seulement si toutes les courses du jour sont sur tapis
+    if (!r.trainer && (D.HARD_NAME.test(r.name || '') || (r.distC >= 3000 && isFinite(P) && r.moving / r.distC * 1000 < P * 1.02))) o.hard = true;
   }
   // Corrections faites à la main sur une journée courue (type, km).
   for (const [k, f] of Object.entries(D.fixes(runs))) {
     const o = done[k] || (done[k] = { km: 0, hard: false });
+    if (f.kind) o.trainer = false;
     if (f.km != null) o.km = f.km;
     if (f.kind) { o.hard = f.kind === 'quality'; o.long = f.kind === 'long'; }
   }

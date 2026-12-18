@@ -374,7 +374,8 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
       }
     }
     // Nombre de sorties : celles déjà faites comptent.
-    const left = Math.max(0, state.goals.runsPerWeek - deleted - doneDays.length);
+    // Le tapis du kiné ne compte pas comme une sortie (juste des km en plus).
+    const left = Math.max(0, state.goals.runsPerWeek - deleted - doneDays.filter((d) => !doneOn(d).trainer).length);
     let extra = out.filter(future).length - left;
     for (let i = out.length - 1; i >= 0 && extra > 0; i--) if (future(out[i]) && out[i].kind === 'easy' && !out[i].mine) { out.splice(i, 1); extra--; }
     // Volume : les footings à venir se rallongent pour viser le minimum de la semaine,
