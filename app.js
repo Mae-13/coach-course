@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-18.2';
+const APP_VERSION = '2026-12-18.3';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -114,6 +114,45 @@ function ring(done, goal, { dark = false, size = 104, label = 'faits' } = {}) {
 const FOCUS = { '30/30': 'la vitesse, avec du 30/30', 'Côtes': 'la force, avec des côtes', '1 min et 400 m': 'la vitesse, sur 1 min et 400 m', 'Seuil': 'le seuil : tenir une allure soutenue longtemps', 'Allure 10 km': 'ton allure objectif sur 10 km', 'Allure 20 km': 'ton allure objectif sur 20 km' };
 const blockText = (pr) => `En ce moment, on travaille ${FOCUS[pr.block] || pr.blockLabel.toLowerCase()}.`;
 const blockWeek = (pr) => `Semaine ${pr.lvl + 1} sur 4 de ce bloc${pr.light ? ' : semaine plus légère pour récupérer' : ''}.`;
+
+// ---------- paliers ----------
+function palHtml() {
+  const ms = D.milestones(), cur = ms.findIndex((m) => !m.done);
+  return `<div class="card pal">${ms.map((m, i) => {
+    const st8 = m.done ? 'done' : i === cur ? 'cur' : 'next';
+    const ref = m.pred != null ? m.pred : m.best, gap = ref != null ? Math.max(0, Math.round(ref - m.pace)) : null;
+    const sub = m.done ? 'Atteint le ' + D.shortDate(D.parseYmd(m.done)) : i === cur ? (ref != null ? `Prédiction : ${D.fmtPace(ref)}/km · encore ${gap} s` : '') : '';
+    return `<div class="palrow ${st8}"><span class="palico">${m.done ? '✓' : i === ms.length - 1 ? '🏁' : i + 1}</span><span style="flex:1"><b>${esc(m.label)}</b>${sub ? `<span class="d">${esc(sub)}</span>` : ''}${i === cur && ref != null ? `<span class="palbar"><i style="width:${Math.max(6, Math.min(100, 100 - (gap / 60) * 100))}%"></i></span>` : ''}</span></div>`;
+  }).join('')}</div>`;
+}
+// Palier tout juste atteint : confettis et message en grand (une seule fois par palier).
+function checkPaliers() {
+  if (document.querySelector('.celebrate')) return;
+  const seen = st().celebrated || {}, ms = D.milestones().filter((m) => m.done && !seen[m.id]);
+  if (!ms.length) return;
+  const recent = ms.filter((m) => m.done >= D.ymd(D.addDays(new Date(), -14)));
+  D.update((s) => { s.celebrated = { ...(s.celebrated || {}) }; for (const m of ms) s.celebrated[m.id] = m.done; });
+  const m = recent[recent.length - 1];
+  if (m) celebrate(m);
+}
+function celebrate(m) {
+  const el = document.createElement('div');
+  el.className = 'celebrate';
+  el.innerHTML = `<canvas></canvas><div class="celcard"><div class="celemoji">🎉</div><span class="pill lake" style="align-self:center">Palier atteint</span><h2>${esc(m.label)}</h2><p>${esc(m.msg)}</p><button class="btn" data-act="cel-close">Continuer</button></div>`;
+  document.body.appendChild(el);
+  el.addEventListener('click', (e) => { if (e.target.closest('[data-act=cel-close]')) el.remove(); });
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const cv = el.querySelector('canvas'), cx = cv.getContext('2d'), W = cv.width = innerWidth, H = cv.height = innerHeight;
+  const cols = ['#2EC4F0', '#3DDC97', '#FF7A2F', '#FFB547', '#EAF3F7'];
+  const ps = Array.from({ length: 140 }, () => ({ x: Math.random() * W, y: -20 - Math.random() * H * 0.6, vx: (Math.random() - 0.5) * 2, vy: 2 + Math.random() * 3, r: Math.random() * 6.28, vr: (Math.random() - 0.5) * 0.3, w: 6 + Math.random() * 6, c: cols[Math.floor(Math.random() * cols.length)] }));
+  const t0 = performance.now();
+  (function frame(t) {
+    if (!el.isConnected) return;
+    cx.clearRect(0, 0, W, H);
+    for (const p of ps) { p.x += p.vx; p.y += p.vy; p.r += p.vr; cx.save(); cx.translate(p.x, p.y); cx.rotate(p.r); cx.fillStyle = p.c; cx.fillRect(-p.w / 2, -p.w / 4, p.w, p.w / 2); cx.restore(); }
+    if (t - t0 < 4500) requestAnimationFrame(frame); else cx.clearRect(0, 0, W, H);
+  })(t0);
+}
 
 // ---------- écrans ----------
 function dayEditor(wk, day) {
@@ -560,13 +599,10 @@ function viewObjectifs() {
     <section class="pad">
       <div class="label">Mon but</div>
       <div class="hero" style="border-radius:18px;padding:16px">
-        <div class="between"><b>Allure sur 10 km</b><span class="sub">d’abord</span></div>
+        <b>Allure sur 10 km</b>
         <div class="stepper" style="justify-content:space-between"><button data-act="goal" data-k="pace10" data-d="5" aria-label="Plus lent">−</button><span class="huge" style="font-size:40px">${D.fmtPace(g.pace10)}/km</span><button data-act="goal" data-k="pace10" data-d="-5" aria-label="Plus rapide">+</button></div>
         <span class="sub">Aujourd’hui ${isFinite(P) ? D.fmtPace(P) + '/km' : 'à calculer'} · pas de date imposée</span>
-        <div class="between"><b>Allure sur 20 km</b><span class="sub">ensuite</span></div>
-        <div class="stepper" style="justify-content:space-between"><button data-act="goal" data-k="pace20" data-d="5" aria-label="Plus lent">−</button><span class="huge" style="font-size:32px">${D.fmtPace(g.pace20)}/km</span><button data-act="goal" data-k="pace20" data-d="-5" aria-label="Plus rapide">+</button></div>
       </div>
-      <div class="card"><b>Distance visée en ce moment</b><div class="chips"><button data-act="phase" data-v="1" aria-pressed="${(g.phase || 1) === 1}">10 km</button><button data-act="phase" data-v="2" aria-pressed="${g.phase === 2}">20 km</button></div><span class="muted small">On passe au 20 km quand le 10 km à ${D.fmtPace(g.pace10)}/km est acquis (prédiction ou test réussi).</span></div>
       <div class="label">Mes minimums</div>
       ${stp('minKm', 'Volume par semaine', 'Minimum que je me fixe', g.minKm + ' km', 2)}
       ${stp('longKm', 'Sortie longue max', 'Garder ma capacité', g.longKm + ' km', 1)}
@@ -650,15 +686,15 @@ function viewPlan() {
   const pred = D.predictions(new Date(), D.cleanRuns());
   const eta10 = D.goalEta(g.pace10, 10000, pred);
   const blockStart = (i) => D.addDays(D.parseYmd(g.phase === 2 && st().plan.phase2Start ? st().plan.phase2Start : st().plan.start), (Math.floor(w / 16) * 16 + i * 4) * 7);
-  return `<section class="top"><h1>Mon plan</h1><span class="muted">${esc(phase.name)} : ${D.fmtPace(g.phase === 2 ? g.pace20 : g.pace10)}/km. Pas de date imposée, le plan avance par blocs de 4 semaines.</span><a class="pill lake" href="#objectifs">Mes objectifs et mes jours dispo ›</a></section>
+  return `<section class="top"><h1>Mon plan</h1><span class="muted">Objectif : 10 km à ${D.fmtPace(g.pace10)}/km</span><a class="pill lake" href="#objectifs">Mes objectifs et mes jours dispo ›</a></section>
     <section class="pad">
-      <div class="label">Étape ${g.phase === 2 ? '2 sur 2 : 20 km' : '1 sur 2 : 10 km'}</div>
+      <div class="label">Mes paliers</div>
+      ${palHtml()}
+      <div class="label">Mes blocs d’entraînement</div>
       <div class="tl">${phase.labels.map((l, i) => `<div class="${i === cur ? 'on' : i < cur ? 'past' : ''}"><b>${esc(l)}</b><br>${esc(D.shortDate(blockStart(i)))}</div>`).join('')}</div>
       <div class="card"><b>Cette semaine : ${esc(wk.pr.blockLabel)}, semaine ${wk.pr.lvl + 1}/4</b>
         <span class="muted small">${wk.pr.light ? 'Semaine légère pour assimiler.' : 'Les 3 premières semaines montent en charge, la 4e est plus légère.'} Séance clé conseillée : ${esc(wk.pr.qual[0].title)}.</span>
         <a class="btn ghost small" href="#planifier">Choisir mes séances</a></div>
-      ${g.phase === 2 ? '' : `<div class="card"><b>Ensuite : 20 km à ${D.fmtPace(g.pace20)}/km</b><span class="muted small">${eta10 && eta10.reached ? 'Ta forme le permet déjà : fais le test 10 km, puis passe à l’étape 2.' : eta10 ? 'Estimation : dans ' + eta10.wMin + ' à ' + eta10.wMax + ' semaines, quand le 10 km à l’allure objectif sera acquis.' : 'Quand le 10 km à l’allure objectif sera acquis.'}</span>
-        <button class="btn ghost small" data-act="phase" data-v="2">Passer à l’étape 20 km</button></div>`}
       <div class="label">Les règles de ton coach</div>
       <div class="card"><ul class="rules" style="padding-left:18px;margin:0">
         <li><b>Une seule séance dure par semaine</b> en plus de la sortie longue, le reste en endurance (répartition 80/20, Seiler).</li>
@@ -727,6 +763,7 @@ function render() {
   try { $view.innerHTML = fn(arg); } catch (e) { console.error(e); $view.innerHTML = `<section class="pad"><div class="note warn">Oups, un écran a planté : ${esc(e.message)}</div><a class="btn" href="#semaine">Retour</a></section>`; }
   const tab = ['progres', 'donnees', 'plan'].includes(name) ? name : 'semaine';
   document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
+  try { checkPaliers(); } catch (e) { console.error(e); }
 }
 window.addEventListener('hashchange', render);
 

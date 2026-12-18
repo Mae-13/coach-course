@@ -370,3 +370,33 @@ export function recentPain(days = 7) {
   }
   return { max, n3 };
 }
+
+// Paliers vers l'objectif 10 km (un objectif à la fois). Un palier est atteint par une course
+// continue (pas de fractionné, pas de tapis, mesure fiable) d'au moins la distance, à l'allure
+// moyenne demandée ou plus vite (échelle Garmin).
+export function milestones(list = cleanRuns()) {
+  const g = state.goals.pace10;
+  const steps = [
+    { id: '5k-600', dist: 5000, pace: 360, label: '5 km sous 6:00/km', msg: 'Tu as tenu moins de 6:00/km sur 5 km. La vitesse est là, maintenant on l’étire sur la distance !' },
+    { id: '10k-620', dist: 10000, pace: 380, label: '10 km à 6:20/km', msg: '10 km à 6:20/km : plus de 15 secondes gagnées au kilo depuis ton record de décembre. Continue comme ça !' },
+    { id: '10k-610', dist: 10000, pace: 370, label: '10 km à 6:10/km', msg: '10 km à 6:10/km : tu te rapproches des 6:00. Ton endurance à allure progresse !' },
+    { id: '10k-600', dist: 10000, pace: 360, label: '10 km sous 6:00/km', msg: '10 km sous 6:00/km : le cap symbolique est passé. L’objectif n’est plus très loin !' },
+    { id: '10k-goal', dist: 10000, pace: g, label: '10 km à ' + fmtPace(g) + '/km', msg: 'Objectif atteint : 10 km à ' + fmtPace(g) + '/km ! Tout ce travail paie. 🏆' },
+  ].filter((m) => m.id === '10k-goal' || m.pace > g + 0.5);
+  // Mêmes garde-fous que les records : pas de tapis, pas de fractionné, pas de mesure douteuse ou aberrante.
+  const all = list.filter((a) => a.distC >= 1600 && !a.trainer && !a.suspect).map((a) => vdot(a.distC, a.moving)).sort((x, y) => y - x);
+  const cap = all.length >= 5 ? all[2] * 1.06 : Infinity;
+  const ok = list.filter((a) => !a.trainer && !a.suspect && !INTERVAL_NAME.test(a.name || '') && vdot(a.distC, a.moving) <= cap);
+  let pred = null; try { pred = predictions(new Date(), list); } catch (e) { pred = null; }
+  const today = ymd(new Date()), kept = state.celebrated || {};
+  return steps.map((m) => {
+    const runs = ok.filter((a) => a.distC >= m.dist * 0.98);
+    const hit = runs.filter((a) => a.moving / a.distC * 1000 <= m.pace + 0.5).sort((a, b) => (a.start < b.start ? -1 : 1))[0];
+    const best = runs.reduce((b, a) => Math.min(b, a.moving / a.distC * 1000), Infinity);
+    const pp = pred && pred.targets[m.dist] ? pred.targets[m.dist].pace : null;
+    // Validé par une course, sinon par la prédiction (Daniels/Riegel) ; une fois atteint, il reste acquis.
+    const done = kept[m.id] || (hit ? hit.start.slice(0, 10) : pp != null && pp <= m.pace + 0.5 ? today : null);
+    const how = hit ? 'course' : done ? 'prédiction' : null;
+    return { ...m, done, how, best: isFinite(best) ? best : null, pred: pp };
+  });
+}
