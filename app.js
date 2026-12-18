@@ -103,11 +103,11 @@ const sentMark = (s) => st().sent[s.key] ? ' ⌚' : '';
 // Jauge en anneau : km faits sur l'objectif, km restants au centre.
 function ring(done, goal, { dark = false, size = 104, label = 'faits' } = {}) {
   const r = 42, c = 2 * Math.PI * r, f = Math.max(0, Math.min(1, done / goal));
-  const ok = done >= goal - 0.5, track = dark ? 'rgba(255,255,255,.16)' : '#E2E1D8';
-  const col = ok ? '#7BC6A4' : '#FC5A1E', ink = dark ? 'var(--onforest)' : 'var(--ink)';
+  const ok = done >= goal - 0.5, track = 'var(--ringtrack)';
+  const col = ok ? 'var(--ringok)' : 'var(--ringcol)', ink = dark ? 'var(--onforest)' : 'var(--ink)';
   return `<svg class="ring" width="${size}" height="${size}" viewBox="0 0 100 100" role="img" aria-label="${D.fmtKm(done * 1000)} km ${label} sur ${goal}">
-    <circle cx="50" cy="50" r="${r}" fill="none" stroke="${track}" stroke-width="9"/>
-    <circle cx="50" cy="50" r="${r}" fill="none" stroke="${col}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 50 50)"/>
+    <circle cx="50" cy="50" r="${r}" fill="none" style="stroke:${track}" stroke-width="9"/>
+    <circle class="ringfg" cx="50" cy="50" r="${r}" fill="none" style="stroke:${col}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 50 50)"/>
     <text x="50" y="50" text-anchor="middle" font-family="Archivo,sans-serif" font-weight="800" font-size="24" fill="${ink}">${D.fmtKm(done * 1000, done < 10 ? 1 : 0)}</text>
     <text x="50" y="67" text-anchor="middle" font-size="11" fill="${dark ? 'var(--sub)' : 'var(--muted,#6B7069)'}">/ ${goal} km</text></svg>`;
 }
@@ -232,7 +232,7 @@ function longHtml(date, dd, planned) {
   const H = (v) => Math.max(4, Math.round((mx - v) / (mx - mn) * 100));
   const ticks = []; for (let v = mn + step; v <= mx; v += step) ticks.push(v);
   const inZ = pace.filter((p) => p >= lo && p <= hi).length;
-  const bars = pace.map((p) => `<div class="b" style="height:${H(p)}%;background:${p < lo ? '#FC5A1E' : p > hi ? '#A9D8EE' : '#1E4D3B'}"></div>`).join('');
+  const bars = pace.map((p) => `<div class="b" style="height:${H(p)}%;background:${p < lo ? '#FC5A1E' : p > hi ? 'var(--barslow)' : 'var(--bar)'}"></div>`).join('');
   const xs = full.map((x) => `<span>${x.km}</span>`).join('');
   let hrHtml = '';
   if (hrs.length >= 3) {
@@ -337,7 +337,7 @@ function fracHtml(date, dd, planned) {
     <div class="between"><b class="small">Tes ${reps.length} × ${lenTxt}</b>${zone ? `<span class="pill ${inZ / reps.length >= 0.7 ? '' : 'hard'}">${inZ}/${reps.length} dans la zone</span>` : ''}</div>
     <div class="chart"><div class="yax">${ticks.map((v) => `<span style="top:${100 - H(v)}%">${D.fmtPace(v)}</span>`).join('')}</div>
     <div class="kmbars" style="height:110px">${ticks.map((v) => `<div class="grid" style="top:${100 - H(v)}%"></div>`).join('')}${zone ? `<div class="band" style="top:${100 - H(lo)}%;bottom:${H(hi)}%"></div>` : ''}
-    ${pace.map((p) => `<div class="b" style="height:${H(p)}%;background:${zone && p < lo ? '#E2A13B' : zone && p > hi ? '#A9D8EE' : '#1E4D3B'}"></div>`).join('')}</div>
+    ${pace.map((p) => `<div class="b" style="height:${H(p)}%;background:${zone && p < lo ? '#E2A13B' : zone && p > hi ? 'var(--barslow)' : 'var(--bar)'}"></div>`).join('')}</div>
     <div class="xax">${pace.map((_, i) => `<span>${i + 1}</span>`).join('')}</div></div>
     <button class="mini" style="align-self:flex-end" data-act="frac-reload" data-id="${esc(run.id)}">Actualiser</button></div>`;
 }
@@ -445,7 +445,7 @@ ${left > 0.05 ? '' : `<span class="sub">${D.fmtKm(kmTot * 1000)} km faits, bravo
         const valid = weekCfg(mon).validated;
         if (!todo.length || (valid && !unsent)) return '';
         return `<button class="btn" data-act="send-week">${st().icu ? (valid ? 'Envoyer ' + unsent + ' séance(s) sur ma montre' : 'Valider ma semaine et l’envoyer sur ma montre') : 'Valider ma semaine'}</button>`; })()}
-      <div class="between" style="margin-top:4px"><span class="label">Le reste de la semaine</span><span class="row" style="gap:14px"><a href="#planifier" style="font-weight:700;color:var(--forest);padding:8px 0;text-decoration:none">Planifier</a><a href="#ajouter" style="font-weight:700;color:#C2410C;padding:8px 0;text-decoration:none">+ Ajouter</a></span></div>
+      <div class="between" style="margin-top:4px"><span class="label">Le reste de la semaine</span><span class="row" style="gap:14px"><a href="#planifier" style="font-weight:700;color:var(--forest);padding:8px 0;text-decoration:none">Planifier</a><a href="#ajouter" style="font-weight:700;color:var(--btn);padding:8px 0;text-decoration:none">+ Ajouter</a></span></div>
       ${[...next.map((x) => [x.date, 0, row(x)]), ...extras.filter((e) => e.date >= today && e.date !== selDate).map((e) => [e.date, 1, exRow(e)])].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1])).map((x) => x[2]).join('')}
       ${(() => { const pe = extras.filter((e) => e.date < today && e.date !== selDate); const items = [...past.map((x) => [x.date, 0, row(x)]), ...pe.map((e) => [e.date, 1, exRow(e)])].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1])); return items.length ? `<div class="label">Plus tôt cette semaine</div>${items.map((x) => x[2]).join('')}` : ''; })()}
     </section>`;

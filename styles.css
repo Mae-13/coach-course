@@ -3,6 +3,7 @@
   --forest:#1E4D3B; --onforest:#F2F5EF; --sub:#C9D8CF; --lake:#2F7FA8; --lakelt:#A9D8EE; --soft:#D7E8DA;
   --btn:#FC5A1E; --btnink:#1A1209; --hard:#FF6B4A; --easy:#7BC6A4; --rest:#C9D8CF; --warn:#FFE3DB; --warnink:#7A2210;
   --info:#DCEEF7; --infoink:#123B52;
+  --bar:#1E4D3B; --barslow:#A9D8EE; --ringtrack:rgba(255,255,255,.16); --ringcol:#FC5A1E; --ringok:#7BC6A4;
 }
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Inter,system-ui,sans-serif;-webkit-text-size-adjust:100%}
@@ -186,3 +187,44 @@ button.sess{width:100%;border:0;font:inherit;text-align:left;cursor:pointer}
 .wkhead button{background:rgba(255,255,255,.12);color:var(--onforest);border:0;border-radius:99px;width:34px;height:34px;font-size:20px;line-height:1;cursor:pointer}
 .wkhead button:disabled{opacity:.3;cursor:default}
 .hero{touch-action:pan-y}
+
+/* ===== Thème sombre « lac de nuit » (17-18/12) ===== */
+:root{
+  --bg:#0A1116; --card:#141F27; --card2:#1C2A34; --ink:#EAF3F7; --muted:#8CA0AA; --line:#24343F;
+  --forest:#2EC4F0; --onforest:#EAF3F7; --sub:#8CA0AA; --lake:#2EC4F0; --lakelt:#163546; --soft:#163546; --mist:#24343F;
+  --btn:#FF7A2F; --btnink:#1A0D04; --hard:#FF6B4A; --easy:#3DDC97; --rest:#3A4A54; --warn:#3A1D16; --warnink:#FFB39E;
+  --info:#11293A; --infoink:#BFE7F8; --accink:#04141B;
+  --bar:#2EC4F0; --barslow:#1F5A75; --ringtrack:rgba(46,196,240,.14); --ringcol:#2EC4F0; --ringok:#3DDC97;
+  color-scheme:dark;
+}
+.hero{background:radial-gradient(130% 90% at 50% -10%,#14405A 0%,#0D2230 45%,#0A1116 100%)}
+.card,.sess,.step,.kpi{border:1px solid rgba(255,255,255,.04);box-shadow:none}
+.card{border-radius:22px}
+.day{background:rgba(255,255,255,.06);border-radius:16px}
+.day.today{background:#2EC4F0;color:var(--accink)}
+.day.now{box-shadow:inset 0 0 0 2px rgba(46,196,240,.7)}
+.day.today.now{box-shadow:0 0 18px rgba(46,196,240,.45)}
+.ring .ringfg{filter:drop-shadow(0 0 6px rgba(46,196,240,.55))}
+.ringbtn{border-radius:99px;box-shadow:0 0 40px rgba(46,196,240,.18)}
+.scale button[aria-pressed=true],.chips button[aria-pressed=true],.days button[aria-pressed=true],.tl div.on,.pstep .num,.act[aria-pressed="true"],.mini.ok{color:var(--accink)}
+.scale button,.chips button,.days button,.opt{background:var(--card2)}
+.act{background:var(--card2);border-color:var(--line)}
+.act.del{color:#FF8A75}
+.btn{border-radius:99px;box-shadow:0 6px 20px rgba(255,122,47,.25)}
+.btn.ghost{box-shadow:none}
+.pill.lake,.goalbtn{background:rgba(46,196,240,.14);color:#7FDBF7}
+.note{background:#2A2413;color:#F3D98B}
+#tabs{background:rgba(10,17,22,.92);border-top:1px solid var(--line);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+#toast{background:#EAF3F7;color:#0A1116}
+.stepper button,.gauge,.frac .n{background:var(--card2)}
+.medal,.sum div{background:var(--card2)}
+.medal .disc{box-shadow:inset 0 0 0 4px rgba(0,0,0,.25)}
+.mini{background:var(--card2);border-color:var(--line)}
+.pday,.chk,.fracs,.lz{border-color:var(--line)}
+.kmbars .b{border-radius:99px}
+.kmbars .grid{border-top-color:rgba(255,255,255,.07)}
+.kmbars .band{background:rgba(46,196,240,.12);border-top:1px dashed #2EC4F0;border-bottom:1px dashed #2EC4F0}
+.bars{border-bottom-color:var(--line)}
+.bars .col div{border-radius:99px}
+.wkhead button{background:rgba(255,255,255,.08)}
+.field input,.field select,.field textarea{background:var(--card2)}
