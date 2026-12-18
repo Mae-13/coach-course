@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-18.5';
+const APP_VERSION = '2026-12-18.6';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -121,9 +121,9 @@ function palHtml() {
   return `<div class="card pal">${ms.map((m, i) => {
     const st8 = m.done ? 'done' : i === cur || (m.final && m.ready) ? 'cur' : 'next';
     const ref = m.via === 'run' ? m.best : m.pred, gap = ref != null ? Math.max(0, Math.round(ref - m.pace)) : null;
-    const sub = m.done ? D.shortDate(D.parseYmd(m.done))
+    const sub = m.done ? 'Atteint le ' + D.shortDate(D.parseYmd(m.done)) + (m.via === 'run' ? ' en course' : '')
       : m.final ? (m.ready ? 'Tu es prête : tente ton 10 km !' : '')
-      : i === cur ? (m.via === 'run' ? (m.best != null ? `Ton meilleur : ${D.fmtPace(m.best)}/km` : '') : (m.pred != null ? `Prédiction : ${D.fmtPace(m.pred)}/km · encore ${gap} s` : '')) : '';
+      : i === cur ? (m.via === 'run' ? `À valider en course${m.best != null ? ` · ton meilleur : ${D.fmtPace(m.best)}/km` : ''}` : (m.pred != null ? `Prédiction : ${D.fmtPace(m.pred)}/km · encore ${gap} s` : '')) : '';
     return `<div class="palrow ${st8}"><span class="palico">${m.done ? '✓' : m.final ? '🏁' : i + 1}</span><span style="flex:1"><b>${esc(m.label)}</b>${sub ? `<span class="d">${esc(sub)}</span>` : ''}${i === cur && ref != null ? `<span class="palbar"><i style="width:${Math.max(6, Math.min(100, 100 - (gap / 60) * 100))}%"></i></span>` : ''}</span></div>`;
   }).join('')}</div>`;
 }
@@ -695,7 +695,7 @@ function viewPlan() {
       <div class="label">Mes blocs d’entraînement</div>
       <div class="tl">${phase.labels.map((l, i) => `<div class="${i === cur ? 'on' : i < cur ? 'past' : ''}"><b>${esc(l)}</b><br>${esc(D.shortDate(blockStart(i)))}</div>`).join('')}</div>
       <div class="card"><b>Cette semaine : ${esc(wk.pr.blockLabel)}, semaine ${wk.pr.lvl + 1}/4</b>
-        <span class="muted small">Séance clé : ${esc(wk.pr.qual[0].title)}</span>
+        <span class="muted small">${wk.pr.light ? 'Semaine légère pour assimiler.' : 'Les 3 premières semaines montent en charge, la 4e est plus légère.'} Séance clé conseillée : ${esc(wk.pr.qual[0].title)}.</span>
         <a class="btn ghost small" href="#planifier">Choisir mes séances</a></div>
       <div class="label">Les règles de ton coach</div>
       <div class="card"><ul class="rules" style="padding-left:18px;margin:0">
