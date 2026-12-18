@@ -119,10 +119,12 @@ const blockWeek = (pr) => `Semaine ${pr.lvl + 1} sur 4 de ce bloc${pr.light ? ' 
 function palHtml() {
   const ms = D.milestones(), cur = ms.findIndex((m) => !m.done);
   return `<div class="card pal">${ms.map((m, i) => {
-    const st8 = m.done ? 'done' : i === cur ? 'cur' : 'next';
-    const ref = m.pred != null ? m.pred : m.best, gap = ref != null ? Math.max(0, Math.round(ref - m.pace)) : null;
-    const sub = m.done ? 'Atteint le ' + D.shortDate(D.parseYmd(m.done)) : i === cur ? (ref != null ? `Prédiction : ${D.fmtPace(ref)}/km · encore ${gap} s` : '') : '';
-    return `<div class="palrow ${st8}"><span class="palico">${m.done ? '✓' : i === ms.length - 1 ? '🏁' : i + 1}</span><span style="flex:1"><b>${esc(m.label)}</b>${sub ? `<span class="d">${esc(sub)}</span>` : ''}${i === cur && ref != null ? `<span class="palbar"><i style="width:${Math.max(6, Math.min(100, 100 - (gap / 60) * 100))}%"></i></span>` : ''}</span></div>`;
+    const st8 = m.done ? 'done' : i === cur || (m.final && m.ready) ? 'cur' : 'next';
+    const ref = m.via === 'run' ? m.best : m.pred, gap = ref != null ? Math.max(0, Math.round(ref - m.pace)) : null;
+    const sub = m.done ? 'Atteint le ' + D.shortDate(D.parseYmd(m.done)) + (m.via === 'run' ? ' en course' : '')
+      : m.final ? (m.ready ? 'Tu es prête : tente ton 10 km !' : `À valider sur un vrai 10 km, quand ta prédiction sera sous ${D.fmtPace(m.pace - m.margin)}/km pendant 3 semaines${m.pred != null ? ` (aujourd’hui ${D.fmtPace(m.pred)}/km)` : ''}`)
+      : i === cur ? (m.via === 'run' ? `À valider en course${m.best != null ? ` · ton meilleur : ${D.fmtPace(m.best)}/km` : ''}` : (m.pred != null ? `Prédiction : ${D.fmtPace(m.pred)}/km · encore ${gap} s` : '')) : '';
+    return `<div class="palrow ${st8}"><span class="palico">${m.done ? '✓' : m.final ? '🏁' : i + 1}</span><span style="flex:1"><b>${esc(m.label)}</b>${sub ? `<span class="d">${esc(sub)}</span>` : ''}${i === cur && ref != null ? `<span class="palbar"><i style="width:${Math.max(6, Math.min(100, 100 - (gap / 60) * 100))}%"></i></span>` : ''}</span></div>`;
   }).join('')}</div>`;
 }
 // Palier tout juste atteint : confettis et message en grand (une seule fois par palier).

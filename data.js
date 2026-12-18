@@ -376,27 +376,34 @@ export function recentPain(days = 7) {
 // moyenne demandée ou plus vite (échelle Garmin).
 export function milestones(list = cleanRuns()) {
   const g = state.goals.pace10;
+  // Ordre et règles choisis par Maé (18/12) : prédiction (ou course) pour les paliers intermédiaires,
+  // vraie course pour le 5 km et pour l'objectif final.
   const steps = [
-    { id: '5k-600', dist: 5000, pace: 360, label: '5 km sous 6:00/km', msg: 'Tu as tenu moins de 6:00/km sur 5 km. La vitesse est là, maintenant on l’étire sur la distance !' },
-    { id: '10k-620', dist: 10000, pace: 380, label: '10 km à 6:20/km', msg: '10 km à 6:20/km : plus de 15 secondes gagnées au kilo depuis ton record de décembre. Continue comme ça !' },
-    { id: '10k-610', dist: 10000, pace: 370, label: '10 km à 6:10/km', msg: '10 km à 6:10/km : tu te rapproches des 6:00. Ton endurance à allure progresse !' },
-    { id: '10k-600', dist: 10000, pace: 360, label: '10 km sous 6:00/km', msg: '10 km sous 6:00/km : le cap symbolique est passé. L’objectif n’est plus très loin !' },
-    { id: '10k-goal', dist: 10000, pace: g, label: '10 km à ' + fmtPace(g) + '/km', msg: 'Objectif atteint : 10 km à ' + fmtPace(g) + '/km ! Tout ce travail paie. 🏆' },
-  ].filter((m) => m.id === '10k-goal' || m.pace > g + 0.5);
+    { id: '10k-620', dist: 10000, pace: 380, via: 'pred', label: '10 km à 6:20/km', msg: 'Ta forme vaut maintenant 10 km à 6:20/km. Plus de 15 secondes gagnées au kilo depuis ton record de décembre !' },
+    { id: '5k-600', dist: 5000, pace: 360, via: 'run', label: '5 km sous 6:00/km', msg: 'Tu as couru 5 km sous les 6:00/km. La vitesse est là, maintenant on l’étire sur la distance !' },
+    { id: '10k-610', dist: 10000, pace: 370, via: 'pred', label: '10 km à 6:10/km', msg: '10 km à 6:10/km : tu te rapproches des 6:00. Ton endurance à allure progresse !' },
+    { id: '10k-600', dist: 10000, pace: 360, via: 'pred', label: '10 km sous 6:00/km', msg: '10 km sous 6:00/km : le cap symbolique est passé. L’objectif n’est plus très loin !' },
+    { id: '10k-goal', dist: 10000, pace: g, via: 'run', final: true, label: '10 km à ' + fmtPace(g) + '/km', msg: 'Objectif atteint : 10 km à ' + fmtPace(g) + '/km ! Tout ce travail paie. 🏆' },
+  ].filter((m) => m.final || m.pace > g + 0.5);
   // Mêmes garde-fous que les records : pas de tapis, pas de fractionné, pas de mesure douteuse ou aberrante.
   const all = list.filter((a) => a.distC >= 1600 && !a.trainer && !a.suspect).map((a) => vdot(a.distC, a.moving)).sort((x, y) => y - x);
   const cap = all.length >= 5 ? all[2] * 1.06 : Infinity;
   const ok = list.filter((a) => !a.trainer && !a.suspect && !INTERVAL_NAME.test(a.name || '') && vdot(a.distC, a.moving) <= cap);
-  let pred = null; try { pred = predictions(new Date(), list); } catch (e) { pred = null; }
-  const today = ymd(new Date()), kept = state.celebrated || {};
+  const predAt = (days) => { try { const p = predictions(addDays(new Date(), -days), list); return p ? p.targets : null; } catch (e) { return null; } };
+  const pred = predAt(0), today = ymd(new Date()), kept = state.celebrated || {};
   return steps.map((m) => {
     const runs = ok.filter((a) => a.distC >= m.dist * 0.98);
     const hit = runs.filter((a) => a.moving / a.distC * 1000 <= m.pace + 0.5).sort((a, b) => (a.start < b.start ? -1 : 1))[0];
     const best = runs.reduce((b, a) => Math.min(b, a.moving / a.distC * 1000), Infinity);
-    const pp = pred && pred.targets[m.dist] ? pred.targets[m.dist].pace : null;
-    // Validé par une course, sinon par la prédiction (Daniels/Riegel) ; une fois atteint, il reste acquis.
-    const done = kept[m.id] || (hit ? hit.start.slice(0, 10) : pp != null && pp <= m.pace + 0.5 ? today : null);
-    const how = hit ? 'course' : done ? 'prédiction' : null;
-    return { ...m, done, how, best: isFinite(best) ? best : null, pred: pp };
+    const pp = pred && pred[m.dist] ? pred[m.dist].pace : null;
+    const done = kept[m.id] || (hit ? hit.start.slice(0, 10) : m.via === 'pred' && pp != null && pp <= m.pace + 0.5 ? today : null);
+    const out = { ...m, done, best: isFinite(best) ? best : null, pred: pp };
+    // Objectif final : ne le tenter que si la prédiction est sous l'objectif avec 5 s/km de marge,
+    // et ce depuis 3 semaines (aujourd'hui, il y a 7 et 14 jours) : mettre toutes les chances de son côté.
+    if (m.final) {
+      out.margin = 5;
+      out.ready = !done && [0, 7, 14].every((d) => { const t = d ? predAt(d) : pred; return t && t[10000] && t[10000].pace <= m.pace - 5; });
+    }
+    return out;
   });
 }
