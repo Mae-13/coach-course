@@ -232,7 +232,7 @@ function longHtml(date, dd, planned) {
   const H = (v) => Math.max(4, Math.round((mx - v) / (mx - mn) * 100));
   const ticks = []; for (let v = mn + step; v <= mx; v += step) ticks.push(v);
   const inZ = pace.filter((p) => p >= lo && p <= hi).length;
-  const bars = pace.map((p) => `<div class="b" style="height:${H(p)}%;background:${p < lo ? '#FC5A1E' : p > hi ? 'var(--barslow)' : 'var(--bar)'}"></div>`).join('');
+  const bars = pace.map((p) => `<div class="b" style="height:${H(p)}%;background:${zcol(p, lo, hi)}"></div>`).join('');
   const xs = full.map((x) => `<span>${x.km}</span>`).join('');
   let hrHtml = '';
   if (hrs.length >= 3) {
@@ -264,6 +264,8 @@ function longHtml(date, dd, planned) {
 
 // Clé du ressenti déjà noté pour ce jour (quelle que soit la façon dont il a été noté), sinon null.
 function fbOn(date) { return Object.entries(st().feedback).find(([, v]) => v && v.date === date)?.[0] || null; }
+// Couleur d'une barre par rapport à la zone : vert dedans, orange un peu à côté (≤ 4 %), rouge au-delà.
+function zcol(p, lo, hi) { const off = p < lo ? (lo - p) / lo : p > hi ? (p - hi) / hi : 0; return off === 0 ? 'var(--zok)' : off <= 0.04 ? 'var(--zmid)' : 'var(--zbad)'; }
 // Zone d'allure visée sur les fractions (la même que celle envoyée sur la montre).
 function zoneOf(s) {
   const w = (s.steps || []).find((x) => ['work', 'tempo', 'goal'].includes(x.kind) && x.pace);
@@ -337,7 +339,7 @@ function fracHtml(date, dd, planned) {
     <div class="between"><b class="small">Tes ${reps.length} × ${lenTxt}</b>${zone ? `<span class="pill ${inZ / reps.length >= 0.7 ? '' : 'hard'}">${inZ}/${reps.length} dans la zone</span>` : ''}</div>
     <div class="chart"><div class="yax">${ticks.map((v) => `<span style="top:${100 - H(v)}%">${D.fmtPace(v)}</span>`).join('')}</div>
     <div class="kmbars" style="height:110px">${ticks.map((v) => `<div class="grid" style="top:${100 - H(v)}%"></div>`).join('')}${zone ? `<div class="band" style="top:${100 - H(lo)}%;bottom:${H(hi)}%"></div>` : ''}
-    ${pace.map((p) => `<div class="b" style="height:${H(p)}%;background:${zone && p < lo ? '#E2A13B' : zone && p > hi ? 'var(--barslow)' : 'var(--bar)'}"></div>`).join('')}</div>
+    ${pace.map((p) => `<div class="b" style="height:${H(p)}%;background:${zone ? zcol(p, lo, hi) : 'var(--bar)'}"></div>`).join('')}</div>
     <div class="xax">${pace.map((_, i) => `<span>${i + 1}</span>`).join('')}</div></div>
     <button class="mini" style="align-self:flex-end" data-act="frac-reload" data-id="${esc(run.id)}">Actualiser</button></div>`;
 }

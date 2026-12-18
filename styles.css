@@ -3,7 +3,7 @@
   --forest:#1E4D3B; --onforest:#F2F5EF; --sub:#C9D8CF; --lake:#2F7FA8; --lakelt:#A9D8EE; --soft:#D7E8DA;
   --btn:#FC5A1E; --btnink:#1A1209; --hard:#FF6B4A; --easy:#7BC6A4; --rest:#C9D8CF; --warn:#FFE3DB; --warnink:#7A2210;
   --info:#DCEEF7; --infoink:#123B52;
-  --bar:#1E4D3B; --barslow:#A9D8EE; --ringtrack:rgba(255,255,255,.16); --ringcol:#FC5A1E; --ringok:#7BC6A4;
+  --bar:#1E4D3B; --barslow:#A9D8EE; --zok:#3FA46A; --zmid:#E2A13B; --zbad:#E5484D; --ringtrack:rgba(255,255,255,.16); --ringcol:#FC5A1E; --ringok:#7BC6A4;
 }
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Inter,system-ui,sans-serif;-webkit-text-size-adjust:100%}
@@ -194,7 +194,7 @@ button.sess{width:100%;border:0;font:inherit;text-align:left;cursor:pointer}
   --forest:#2EC4F0; --onforest:#EAF3F7; --sub:#8CA0AA; --lake:#2EC4F0; --lakelt:#163546; --soft:#163546; --mist:#24343F;
   --btn:#FF7A2F; --btnink:#1A0D04; --hard:#FF6B4A; --easy:#3DDC97; --rest:#3A4A54; --warn:#3A1D16; --warnink:#FFB39E;
   --info:#11293A; --infoink:#BFE7F8; --accink:#04141B;
-  --bar:#2EC4F0; --barslow:#1F5A75; --ringtrack:rgba(46,196,240,.14); --ringcol:#2EC4F0; --ringok:#3DDC97;
+  --bar:#2EC4F0; --barslow:#1F5A75; --zok:#3DDC97; --zmid:#FFB547; --zbad:#FF5A5F; --ringtrack:rgba(46,196,240,.14); --ringcol:#2EC4F0; --ringok:#3DDC97;
   color-scheme:dark;
 }
 .hero{background:radial-gradient(130% 90% at 50% -10%,#14405A 0%,#0D2230 45%,#0A1116 100%)}
@@ -223,7 +223,7 @@ button.sess{width:100%;border:0;font:inherit;text-align:left;cursor:pointer}
 .pday,.chk,.fracs,.lz{border-color:var(--line)}
 .kmbars .b{border-radius:99px}
 .kmbars .grid{border-top-color:rgba(255,255,255,.07)}
-.kmbars .band{background:rgba(46,196,240,.12);border-top:1px dashed #2EC4F0;border-bottom:1px dashed #2EC4F0}
+.kmbars .band{background:rgba(61,220,151,.12);border-top:1px dashed #3DDC97;border-bottom:1px dashed #3DDC97}
 .bars{border-bottom-color:var(--line)}
 .bars .col div{border-radius:99px}
 .wkhead button{background:rgba(255,255,255,.08)}
