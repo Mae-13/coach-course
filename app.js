@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-19.2';
+const APP_VERSION = '2026-12-19.3';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -27,7 +27,7 @@ function weekCfg(mon) {
   const eve = D.ymd(D.addDays(mon, -1)), c = ctx(), dn = c.done[eve];
   // Toute course la veille (pas seulement dure) : pas de course le dimanche, pour éviter deux jours d'affilée.
   let prevBig = !!dn;
-  if (!dn && eve > c.today && k > D.ymd(D.monday())) prevBig = week(D.addDays(mon, -7)).sessions.some((x) => x.date === eve);
+  if (!dn && eve >= c.today && k > D.ymd(D.monday())) prevBig = week(D.addDays(mon, -7)).sessions.some((x) => x.date === eve);
   return { days: C.pickDays(st(), mon, prevBig), quality: 0, long: 0, validated: false };
 }
 function extrasKm(mon) {
