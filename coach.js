@@ -410,7 +410,10 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
     const cap = 10;
     if (ez.length) {
       const each = Math.min(cap, Math.max(5, Math.round(want / ez.length)));
-      ez.forEach((x) => { const strides = /lignes droites/.test(x.title); Object.assign(x, easy(each, pr.pc, strides), { day: x.day }); });
+      // Lignes droites : 2 footings par semaine. Si un footing prévu avec lignes droites a sauté ou bougé,
+      // elles passent sur les footings suivants (ceux déjà courus avec lignes droites comptent).
+      let quota = 2 - out.filter((x) => !future(x) && x.kind === 'easy' && /lignes droites/.test(x.title)).length - out.filter((x) => future(x) && x.mine && x.kind === 'easy' && /lignes droites/.test(x.title)).length;
+      ez.sort((a, b) => a.day - b.day).forEach((x) => { const strides = quota-- > 0; Object.assign(x, easy(each, pr.pc, strides), { day: x.day }); });
     }
     out.forEach((x) => { x.date = dateOf(x.day); });
     out.sort((a, b) => a.day - b.day);
