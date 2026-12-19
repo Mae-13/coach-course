@@ -131,9 +131,9 @@ function easy(km, pc, strides) {
   const s = {
     kind: 'easy', tag: 'Facile', title: 'Footing ' + km + ' km' + (strides ? ' + lignes droites' : ''),
     why: strides ? 'Endurance de base, plus 5 × 20 s rapides et relâchées à la fin : de la vitesse sans fatigue, et un footing moins monotone.' : 'Endurance de base, à une allure où tu peux parler.',
-    steps: [{ kind: 'easy', t: 'Footing ' + km + ' km', d: 'Tu dois pouvoir parler', dist: km * 1000, pace: pc.easy }],
+    steps: [{ kind: 'easy', t: 'Footing ' + km + ' km', d: strides ? 'Tu dois pouvoir parler. Appuie sur Lap quand tu veux lancer les lignes droites.' : 'Tu dois pouvoir parler', dist: km * 1000, pace: pc.easy, lap: !!strides }],
   };
-  if (strides) s.steps.push({ kind: 'work', stride: true, t: '5 lignes droites', d: '20 s rapides mais relâchées (pas un sprint), 1 min de trot entre. Elles s’enchaînent seules sur la montre.', secs: 20, reps: 5, pace: pc.vma * 0.91, recSecs: 60 });
+  if (strides) s.steps.push({ kind: 'work', stride: true, t: '5 lignes droites', d: '20 s rapides mais relâchées (pas un sprint), 1 min de trot entre. Après ton appui sur Lap, elles s’enchaînent seules.', secs: 20, reps: 5, pace: pc.vma * 0.91, recSecs: 60 });
   return finish(s);
 }
 
@@ -475,7 +475,7 @@ export function icuText(s) {
       out.push('');
     } else {
       out.push((st.kind === 'warm' ? 'Échauffement' : st.kind === 'cool' ? 'Retour au calme' : st.t));
-      out.push('- ' + durTxt(st) + target(st, st.kind === 'goal' ? 0.015 : st.kind === 'tempo' ? 0.03 : st.kind === 'work' ? 0.03 : 0.05));
+      out.push('- ' + (st.lap ? 'Press lap ' : '') + durTxt(st) + target(st, st.kind === 'goal' ? 0.015 : st.kind === 'tempo' ? 0.03 : st.kind === 'work' ? 0.03 : 0.05));
       if (next && next.kind === 'rec') out.push('- ' + durTxt(next) + ' ' + pp(next.pace * 0.95) + '-' + pp(next.pace * 1.25) + ' Pace');
       out.push('');
     }
@@ -488,7 +488,7 @@ export function garminText(s) {
   for (const st of s.steps) {
     const what = st.dist != null ? (st.dist >= 1000 ? (st.dist / 1000) + ' km' : st.dist + ' m') : fmtDur(st.secs);
     const tg = st.kind === 'hill' ? 'effort fort' : st.pace ? fmtPace(st.pace * 0.97) + '–' + fmtPace(st.pace * 1.03) + ' /km' : '';
-    lines.push((st.reps ? 'Répéter ' + st.reps + ' fois : ' : '') + st.t + ' · ' + what + (tg ? ' · allure ' + tg : ''));
+    lines.push((st.reps ? 'Répéter ' + st.reps + ' fois : ' : '') + st.t + ' · ' + (st.lap ? 'jusqu’à appui sur Lap (environ ' + what + ')' : what) + (tg ? ' · allure ' + tg : ''));
   }
   lines.push('', 'Dans Garmin Connect : Entraînement > Exercices > Créer > Course, ajoute ces étapes, puis Envoyer vers l’appareil.');
   return lines.join('\n');
