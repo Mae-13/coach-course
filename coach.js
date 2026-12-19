@@ -131,9 +131,10 @@ function easy(km, pc, strides) {
   const s = {
     kind: 'easy', tag: 'Facile', title: 'Footing ' + km + ' km' + (strides ? ' + lignes droites' : ''),
     why: strides ? 'Endurance de base, plus 5 × 20 s rapides et relâchées à la fin : de la vitesse sans fatigue, et un footing moins monotone.' : 'Endurance de base, à une allure où tu peux parler.',
-    steps: [{ kind: 'easy', t: 'Footing ' + km + ' km', d: strides ? 'Tu dois pouvoir parler. Appuie sur Lap quand tu veux lancer les lignes droites.' : 'Tu dois pouvoir parler', dist: km * 1000, pace: pc.easy, lap: !!strides }],
+    steps: [{ kind: 'easy', t: 'Footing ' + (strides ? Math.max(1, km - 1) : km) + ' km', d: strides ? 'Tu dois pouvoir parler. Appuie sur Lap quand tu veux lancer les lignes droites.' : 'Tu dois pouvoir parler', dist: (strides ? Math.max(1, km - 1) : km) * 1000, pace: pc.easy, lap: !!strides }],
   };
   if (strides) s.steps.push({ kind: 'work', stride: true, t: '5 lignes droites', d: '20 s rapides mais relâchées (pas un sprint), 1 min de trot entre. Après ton appui sur Lap, elles s’enchaînent seules.', secs: 20, reps: 5, pace: pc.vma * 0.91, recSecs: 60 });
+  if (strides) s.steps.push({ kind: 'easy', t: 'Fin du footing', d: 'Facile, jusqu’à la fin de ta sortie (Lap pour finir).', dist: Math.min(km, 1) * 1000, pace: pc.easy, lap: true });
   return finish(s);
 }
 
@@ -464,6 +465,10 @@ const pp = (sec) => fmtPace(sec) + '/km';
 // Zone des fractions courtes (≤ 1 min, hors lignes droites) : de −7,5 % à +1,2 % (ex. 5:30-6:00 pour 5:56), choix de Maé.
 export function shortRep(st) { return st.kind === 'work' && !st.stride && st.dist == null && st.secs && st.secs <= 60; }
 export const SHORT_TOL = [0.075, 0.012];
+// Footing et sortie longue : plage plus large côté rapide (environ 7:00-7:40 pour une allure de 7:28),
+// pour garder une foulée naturelle (retour de Maé : trop lent, la foulée se dégrade).
+export const EASY_TOL = [0.06, 0.03];
+function easyTarget(st) { return ' ' + pp(st.pace * (1 - EASY_TOL[0])) + '-' + pp(st.pace * (1 + EASY_TOL[1])) + ' Pace'; }
 function target(st, tol = 0.03) {
   if (st.kind === 'hill') return '';
   const [fast, slow] = shortRep(st) ? SHORT_TOL : [tol, tol];
@@ -481,13 +486,14 @@ export function icuText(s) {
     if (st.reps && st.reps > 1) {
       out.push('', st.t.replace(/^\d+ × /, '') + ' ' + st.reps + 'x');
       out.push('- ' + durTxt(st) + target(st, st.kind === 'goal' ? 0.015 : 0.03));
-      if (next && next.kind === 'rec') out.push('- ' + durTxt(next) + ' ' + pp(next.pace * 0.95) + '-' + pp(next.pace * 1.25) + ' Pace');
-      else if (st.recSecs) out.push('- ' + st.recSecs + 's ' + pp(st.pace * 1.6) + '-' + pp(st.pace * 2.5) + ' Pace');
+      // Récup : pas de cible d'allure (trot libre), sinon la jauge de la montre passe au rouge en trottinant.
+      if (next && next.kind === 'rec') out.push('- ' + durTxt(next));
+      else if (st.recSecs) out.push('- ' + st.recSecs + 's');
       out.push('');
     } else {
       out.push((st.kind === 'warm' ? 'Échauffement' : st.kind === 'cool' ? 'Retour au calme' : st.t));
-      out.push('- ' + (st.lap ? 'Press lap ' : '') + durTxt(st) + target(st, st.kind === 'goal' ? 0.015 : st.kind === 'tempo' ? 0.03 : st.kind === 'work' ? 0.03 : 0.05));
-      if (next && next.kind === 'rec') out.push('- ' + durTxt(next) + ' ' + pp(next.pace * 0.95) + '-' + pp(next.pace * 1.25) + ' Pace');
+      out.push('- ' + (st.lap ? 'Press lap ' : '') + durTxt(st) + (st.kind === 'easy' || st.kind === 'long' ? easyTarget(st) : target(st, st.kind === 'goal' ? 0.015 : st.kind === 'tempo' ? 0.03 : st.kind === 'work' ? 0.03 : 0.05)));
+      if (next && next.kind === 'rec') out.push('- ' + durTxt(next));
       out.push('');
     }
   }
