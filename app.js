@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-19.5';
+const APP_VERSION = '2026-12-19.6';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -364,7 +364,7 @@ function fracHtml(date, dd, planned) {
   // Pas de séance envoyée ce jour-là : on reprend l'allure que le coach donnerait aujourd'hui pour ce format.
   let guessed = false;
   if (!zone && currentP()) {
-    const pc = C.paces(currentP(), st().goals.pace10, st().goals.pace20);
+    const pc = C.paces(currentP(), st().goals.pace10, st().goals.pace20, st().goals.q30);
     const len = ref.dist ? ref.dist / pc.i1 * 1000 : ref.secs;
     const pz = len <= 45 ? pc.vma : len <= 150 ? pc.i1 : len <= 360 ? pc.p1k : pc.seuil;
     zone = [Math.round(pz * (len <= 60 ? 1 - C.SHORT_TOL[0] : 0.97)), Math.round(pz * (len <= 60 ? 1 + C.SHORT_TOL[1] : 1.03)), '', null, null, Math.round(pz)]; guessed = true;
@@ -614,6 +614,7 @@ function viewObjectifs() {
       <div class="label">Mes minimums</div>
       ${stp('minKm', 'Volume par semaine', 'Minimum que je me fixe', g.minKm + ' km', 2)}
       ${stp('longKm', 'Sortie longue max', 'Garder ma capacité', g.longKm + ' km', 1)}
+      ${stp('q30', 'Objectif 30/30', g.q30 ? 'Choisi par toi' : 'Calculé selon ta forme', D.fmtPace(g.q30 || C.paces(currentP(), g.pace10, g.pace20).vma) + '/km', -5)}
       ${stp('runsPerWeek', 'Sorties par semaine', 'Hors tapis chez le kiné', g.runsPerWeek, 1)}
       ${stp('easyHr', 'FC max en footing', 'Plafond des sorties faciles', D.easyCeil() + ' bpm', 1)}
       <div class="card"><b>Jours où je ne peux jamais courir</b><div class="chips">${[0, 1, 2, 3, 4, 5, 6].map((i) => { const js = D.wd(i); return `<button data-act="unavail" data-v="${js}" aria-pressed="${(g.unavail || []).includes(js)}">${esc(D.dayN(i))}</button>`; }).join('')}</div>
@@ -889,8 +890,8 @@ $view.addEventListener('click', async (e) => {
   }
   if (act === 'goal') {
     const k = b.dataset.k, d = Number(b.dataset.d);
-    const lim = { easyHr: [110, 190], pace10: [240, 540], pace20: [240, 560], minKm: [10, 80], longKm: [8, 30], runsPerWeek: [2, 6], age: [14, 90] }[k];
-    D.update((s) => { const cur = k === 'easyHr' ? D.easyCeil() : s.goals[k]; s.goals[k] = Math.max(lim[0], Math.min(lim[1], cur + d)); });
+    const lim = { q30: [240, 480], easyHr: [110, 190], pace10: [240, 540], pace20: [240, 560], minKm: [10, 80], longKm: [8, 30], runsPerWeek: [2, 6], age: [14, 90] }[k];
+    D.update((s) => { const cur = k === 'easyHr' ? D.easyCeil() : k === 'q30' ? Math.round(s.goals.q30 || C.paces(currentP(), s.goals.pace10, s.goals.pace20).vma) : s.goals[k]; s.goals[k] = Math.max(lim[0], Math.min(lim[1], cur + d)); });
     render();
   }
   if (act === 'unavail') {

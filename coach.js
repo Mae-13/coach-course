@@ -20,9 +20,10 @@ export const PHASES = {
 // Allures à partir de P (allure 10 km actuelle, s/km) et de l'objectif.
 // L'allure « objectif » des séances spécifiques ne descend pas sous 96 % de P :
 // on s'entraîne sur la forme du moment, pas sur l'objectif (règle OpenRun / Daniels).
-export function paces(P, goal, goal20 = goal) {
+// q30 : objectif des 30 s rapides choisi par Maé (0 ou absent = calculé).
+export function paces(P, goal, goal20 = goal, q30 = 0) {
   const g = Math.max(goal, P * 0.96);
-  return { easy: P * 1.15, long: P * 1.15, vma: P * 0.9, i1: P * 0.92, p400: P * 0.92, p1k: P * 0.96, P5: P * 0.965, seuil: P * 1.03, jog: P * 1.3, hill: P * 1.05, goal: g, goal20: Math.max(goal20, P * 1.0), goalReached: g <= goal + 0.5 };
+  return { easy: P * 1.15, long: P * 1.15, vma: q30 > 0 ? q30 : P * 0.9, i1: P * 0.92, p400: P * 0.92, p1k: P * 0.96, P5: P * 0.965, seuil: P * 1.03, jog: P * 1.3, hill: P * 1.05, goal: g, goal20: Math.max(goal20, P * 1.0), goalReached: g <= goal + 0.5 };
 }
 
 const warm = (pc) => ({ kind: 'warm', t: 'Échauffement', d: '15 min footing + 3 accélérations progressives', secs: 900, pace: pc.easy });
@@ -167,7 +168,7 @@ export function proposals(state, mon, ctx) {
   const phase = PHASES[state.goals.phase || 1];
   const w = weekIndex(state, mon), bi = Math.floor(w / 4) % 4, lvl = w % 4, cycle = Math.floor(w / 16);
   const block = phase.blocks[bi];
-  const pc = paces(ctx.P, state.goals.pace10, state.goals.pace20 ?? state.goals.pace10);
+  const pc = paces(ctx.P, state.goals.pace10, state.goals.pace20 ?? state.goals.pace10, state.goals.q30);
   const notes = [];
   const trim = ctx.fatigue >= 4 ? 0.7 : 1;
   if (trim < 1) notes.push('Fatigue notée à ' + ctx.fatigue + '/5 sur tes dernières séances : fractionné allégé de 30 %, même intensité (règle OpenRun).');
