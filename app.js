@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-19.3';
+const APP_VERSION = '2026-12-19.4';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -47,6 +47,9 @@ function ctx() {
     if (!r.trainer) o.trainer = false; // jour « tapis » seulement si toutes les courses du jour sont sur tapis
     if (!r.trainer && (D.HARD_NAME.test(r.name || '') || (r.distC >= 3000 && isFinite(P) && r.moving / r.distC * 1000 < P * 1.02))) o.hard = true;
   }
+  // Ce qui était prévu ce jour-là au moment de courir (pas un nouveau calcul du plan).
+  const plog = st().planLog || {};
+  for (const [k, o] of Object.entries(done)) if (plog[k]) { o.planned = plog[k].kind; if (plog[k].kind === 'quality' && !o.trainer) o.hard = true; }
   // Corrections faites à la main sur une journée courue (type, km).
   for (const [k, f] of Object.entries(D.fixes(runs))) {
     const o = done[k] || (done[k] = { km: 0, hard: false });
@@ -63,7 +66,7 @@ function week(mon = D.monday(), cfg) {
   if (D.ymd(mon) > D.ymd(D.monday())) {
     c.prev = {};
     const pw = week(D.addDays(mon, -7)).sessions, eve = D.ymd(D.addDays(mon, -1));
-    for (const x of pw) if (x.kind !== 'easy' && x.date > c.today) c.prev[x.date] = { long: x.kind === 'long' };
+    for (const x of pw) if (x.kind !== 'easy' && (x.date > c.today || (x.date === c.today && !c.done[x.date]))) c.prev[x.date] = { long: x.kind === 'long' };
     c.prevRun = pw.some((x) => x.date === eve) || !!c.done[eve];
   }
   const wk = C.buildWeek(st(), mon, cfg || weekCfg(mon), c, extrasKm(mon));
@@ -74,6 +77,9 @@ function week(mon = D.monday(), cfg) {
     for (const x of wk.sessions) if ((x.date > c.today || (x.date === c.today && !c.done[x.date])) && (!log[x.date] || log[x.date].title !== x.title)) upd[x.date] = { title: x.title, km: x.km, kind: x.kind, zone: zoneOf(x), lzone: longZone(x) };
     if (Object.keys(upd).length) D.update((s) => { s.planLog = { ...(s.planLog || {}), ...upd }; });
   }
+  // Jour couru : la séance affichée est celle qui était prévue ce matin-là.
+  const plog = st().planLog || {};
+  for (const x of wk.sessions) if (c.done[x.date] && x.date <= c.today && plog[x.date] && !x.mine) Object.assign(x, { title: plog[x.date].title, kind: plog[x.date].kind });
   return wk;
 }
 const kindColor = (s) => C.COLORS[s.kind === 'quality' ? (s.type >= 4 ? 'goal' : 'work') : s.kind];
@@ -1020,6 +1026,9 @@ async function doSync(btn) {
   } catch (err) { if (btn) toast(err.message); }
   render();
 }
+
+// Pour les tests automatiques du planning (lecture seule).
+window.__coach = { week: (mon) => week(mon), monday: () => D.monday(), addDays: D.addDays, ymd: D.ymd };
 
 // ---------- démarrage ----------
 (function start() {

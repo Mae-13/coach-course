@@ -325,11 +325,12 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
     const doneOn = (d) => (ctx.done && ctx.done[dateOf(d)]) || (ctx.doneDates.has(dateOf(d)) ? { km: 0, hard: false } : null);
     const days7 = [0, 1, 2, 3, 4, 5, 6];
     const doneDays = days7.filter((d) => dateOf(d) <= ctx.today && doneOn(d));
-    const missed = (x) => dateOf(x.day) < ctx.today && !doneOn(x.day);
+    // Tapis du kiné seul ce jour-là : la séance du coach n'a pas été faite.
+    const missed = (x) => dateOf(x.day) < ctx.today && (!doneOn(x.day) || (doneOn(x.day).trainer && !x.mine));
     const future = (x) => dateOf(x.day) > ctx.today || (dateOf(x.day) === ctx.today && !doneOn(x.day));
     const longKm = (out.find((x) => x.kind === 'long') || pr.longs[0]).km;
-    const qDoneDay = doneDays.find((d) => doneOn(d).hard || (doneOn(d).long === undefined && out.some((x) => x.day === d && x.kind === 'quality')));
-    const lDoneDay = doneDays.find((d) => doneOn(d).long || (doneOn(d).km >= Math.max(12, longKm * 0.75) && doneOn(d).long !== false) || out.some((x) => x.day === d && x.kind === 'long'));
+    const qDoneDay = doneDays.find((d) => doneOn(d).hard || (doneOn(d).long === undefined && (doneOn(d).planned ? doneOn(d).planned === 'quality' : out.some((x) => x.day === d && x.kind === 'quality'))));
+    const lDoneDay = doneDays.find((d) => doneOn(d).long || (doneOn(d).km >= Math.max(12, longKm * 0.75) && doneOn(d).long !== false) || (doneOn(d).planned ? doneOn(d).planned === 'long' : out.some((x) => x.day === d && x.kind === 'long')));
     const dn = (d) => dayName(d).toLowerCase();
     for (let i = out.length - 1; i >= 0; i--) if (out[i].kind === 'easy' && missed(out[i])) out.splice(i, 1);
     // Séance clé déjà couverte par une course faite : on ne la remet pas (si elle vient du coach).
@@ -344,6 +345,8 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
         notes.push('Sortie longue déjà faite ' + dn(lDoneDay) + ' : on ne la refait pas.');
       }
     }
+    // Jour de tapis du kiné seulement : pas de séance du coach affichée dessus.
+    for (let i = out.length - 1; i >= 0; i--) { const x = out[i], r = doneOn(x.day); if (!x.mine && r && r.trainer && dateOf(x.day) <= ctx.today && !r.planned) out.splice(i, 1); }
     const busy = (d) => out.some((x) => x.day === d);
     // Lendemain d'un fractionné ou d'une sortie longue (faits ou prévus) : pas de course.
     // Après un petit footing ou le tapis du kiné, courir reste possible.
@@ -355,14 +358,22 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
       && !out.some((x) => x !== self && x.kind !== 'easy' && Math.abs(x.day - d) <= 1 && !missed(x)) || false;
     const place = (k, d) => { const ei = out.findIndex((x) => x !== k && x.day === d && x.kind === 'easy'); if (ei >= 0) out.splice(ei, 1); k.day = d; };
     // Séance clé ratée : déplacée sur un jour à venir.
-    const keys = out.filter((x) => x.kind !== 'easy' && missed(x)).sort((a) => (a.kind === 'long' ? -1 : 1));
+    // Jour couru alors que le plan du matin y mettait un footing (la séance clé avait été déplacée) :
+    // la séance clé n'a pas été faite, on la replace comme une séance ratée.
+    const swapped = (x) => !x.mine && x.kind !== 'easy' && dateOf(x.day) <= ctx.today && doneOn(x.day) && doneOn(x.day).planned === 'easy';
+    for (const x of out.filter(swapped)) out.push({ ...easy(Math.max(1, Math.round(doneOn(x.day).km || 5)), pr.pc, false), day: x.day, date: dateOf(x.day) });
+    const keys = out.filter((x) => x.kind !== 'easy' && (missed(x) || swapped(x))).sort((a) => (a.kind === 'long' ? -1 : 1));
     for (const k of keys) {
+      const sw = swapped(k);
+      // Déplacée par le plan du matin sur un jour depuis couru : elle a été faite là.
+      const there = sw && days7.find((d) => d !== k.day && dateOf(d) <= ctx.today && doneOn(d) && doneOn(d).planned === k.kind);
+      if (there != null && there !== false) { place(k, there); continue; }
       const pref = (d) => k.kind === 'long' ? ([0, 6].includes(wd(d)) ? 0 : 20) + (cfg.days[d] ? 0 : 5) - d * 0.1 : (cfg.days[d] ? 0 : 10) + d * 0.1;
       const d = days7.filter((d) => free(d, k) && (k.kind === 'easy' || !out.some((x) => x !== k && x.kind !== 'easy' && Math.abs(x.day - d) <= 1))).sort((a, b) => pref(a) - pref(b))[0];
       const [name, e] = k.kind === 'long' ? ['Sortie longue', 'e'] : ['Fractionné', ''];
-      if (d == null) { out.splice(out.indexOf(k), 1); notes.push(name + ' pas fait' + e + ' à sa date et plus de place cette semaine : on passe à la suite.'); continue; }
+      if (d == null) { out.splice(out.indexOf(k), 1); if (!sw) notes.push(name + ' pas fait' + e + ' à sa date et plus de place cette semaine : on passe à la suite.'); continue; }
       place(k, d);
-      notes.push(name + ' pas fait' + e + ' à sa date : déplacé' + e + ' au ' + dn(d) + '.');
+      if (!sw) notes.push(name + ' pas fait' + e + ' à sa date : déplacé' + e + ' au ' + dn(d) + '.');
     }
     // Deux sorties longues : au moins 6 jours d'écart. Si la dernière a été faite il y a peu
     // (par ex. avancée en milieu de semaine), la prochaine glisse plus tard dans la semaine.
