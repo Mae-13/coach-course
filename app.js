@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-19.6';
+const APP_VERSION = '2026-12-20.1';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -1033,6 +1033,8 @@ window.__coach = { week: (mon) => week(mon), monday: () => D.monday(), addDays: 
 
 // ---------- démarrage ----------
 (function start() {
+  // Choix de Maé (20/12) : objectif des 30/30 relevé à 5:45, une seule fois (réglable ensuite dans Mes objectifs).
+  if (!st().q30set) D.update((s) => { if (!s.goals.q30) s.goals.q30 = 345; s.q30set = true; });
   render();
   const autoSync = () => { if (st().icu && (!st().lastSync || Date.now() - Date.parse(st().lastSync) > 10 * 60e3)) doSync(null); };
   autoSync();
