@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-21.14';
+const APP_VERSION = '2026-12-21.15';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -688,7 +688,8 @@ function viewProgres() {
   const pred = D.predictions(new Date(), runs);
   const dist = g.phase === 2 ? 20000 : 10000;
   const weeks = [...Array(10)].map((_, i) => D.addDays(mon, -7 * (9 - i)));
-  const est = weeks.map((m) => { const p = D.predictions(D.addDays(m, 6), runs); return p ? p.targets[dist].pace : NaN; });
+  // Semaine en cours : estimée à aujourd'hui (comme les prédictions), pas à samedi.
+  const est = weeks.map((m) => { const e = D.addDays(m, 6), p = D.predictions(e > new Date() ? new Date() : e, runs); return p ? p.targets[dist].pace : NaN; });
   const cur = pred ? pred.targets[dist].pace : NaN;
   const first = est.find((x) => isFinite(x));
   const gp = g.phase === 2 ? g.pace20 : g.pace10;

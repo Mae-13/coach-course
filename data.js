@@ -243,15 +243,17 @@ export function predictions(endDate = new Date(), list = cleanRuns(), days = 120
   // Écarte les efforts invraisemblables (GPS fou) : VDOT > 6 % au-dessus du 3e meilleur.
   const all = list.filter((a) => a.distC >= 1600 && !a.trainer && !a.autoSuspect).map((a) => vdot(a.distC, a.moving)).sort((x, y) => y - x);
   const cap = all.length >= 5 ? all[2] * 1.06 : Infinity;
-  const eff = list.filter((a) => { const t = parseYmd(a.start.slice(0, 10)).getTime(); return t <= end && t >= start && a.distC >= 4000 && !a.trainer && !INTERVAL_NAME.test(a.name || ''); });
+  // Allure invraisemblable (bug GPS) : sortie écartée, pas ramenée au plafond (sinon une seule
+  // course fausse et ancienne tient la courbe et la fait baisser semaine après semaine).
   const outliers = [];
+  const eff = list.filter((a) => { const t = parseYmd(a.start.slice(0, 10)).getTime(); if (!(t <= end && t >= start && a.distC >= 4000 && !a.trainer && !INTERVAL_NAME.test(a.name || ''))) return false; if (vdot(a.distC, a.moving) > cap) { outliers.push(a); return false; } return true; });
   if (!eff.length) return null;
   // Pas de coupure nette : une course compte pleinement pendant 30 jours, puis perd 0,4 point de VDOT
   // par mois (la forme se perd doucement si on ne la confirme pas).
   const age = (a) => (end - parseYmd(a.start.slice(0, 10)).getTime()) / 864e5;
   // Fiabilité : on garde toutes les sorties, mais une sortie au gros écart téléphone / montre compte
-  // 1 point de moins, et une allure invraisemblable est ramenée au plafond moins 1 point.
-  const rel = (a) => { const v = vdot(a.distC, a.moving); return v > cap ? cap - 1 : a.autoSuspect ? v - 1 : v; };
+  // 1 point de moins.
+  const rel = (a) => { const v = vdot(a.distC, a.moving); return a.autoSuspect ? v - 1 : v; };
   const adj = (a) => rel(a) - 0.4 * Math.max(0, age(a) - 30) / 30;
   // Un test (nom contenant « test » ou « max ») compte double, mais ne remplace pas le calcul :
   // on fait la moyenne pondérée des 3 meilleurs efforts (jours différents), la meilleure pèse le plus.
