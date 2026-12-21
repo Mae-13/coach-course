@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-21.12';
+const APP_VERSION = '2026-12-21.13';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -1100,6 +1100,8 @@ window.__coach = { week: (mon) => week(mon), monday: () => D.monday(), addDays: 
   if (!st().q30set) D.update((s) => { if (!s.goals.q30) s.goals.q30 = 345; s.q30set = true; });
   // Le 30/30 du 21/12 a été soumis à Maé directement : les propositions repartent des séances suivantes.
   if (!st().q30dec) D.update((s) => { s.q30dec = '2026-12-21'; });
+  // 21/12 : Maé a choisi de passer l'objectif 30/30 de 5:45 à 5:35 (une seule fois).
+  if (!st().q30v335) D.update((s) => { if (!s.goals.q30 || s.goals.q30 === 345) s.goals.q30 = 335; s.q30v335 = true; });
   render();
   const autoSync = () => { if (st().icu && (!st().lastSync || Date.now() - Date.parse(st().lastSync) > 10 * 60e3)) doSync(null); };
   autoSync();
