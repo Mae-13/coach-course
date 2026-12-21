@@ -26,7 +26,7 @@ export function paces(P, goal, goal20 = goal, q30 = 0) {
   return { easy: P * 1.15, long: P * 1.15, vma: q30 > 0 ? q30 : P * 0.9, i1: P * 0.92, p400: P * 0.92, p1k: P * 0.96, P5: P * 0.965, seuil: P * 1.03, jog: P * 1.3, hill: P * 1.05, goal: g, goal20: Math.max(goal20, P * 1.0), goalReached: g <= goal + 0.5 };
 }
 
-const warm = (pc) => ({ kind: 'warm', t: 'Échauffement', d: '15 min footing + 3 accélérations progressives', secs: 900, pace: pc.easy });
+const warm = (pc) => ({ kind: 'warm', t: 'Échauffement', d: 'Environ 15 min footing + 3 accélérations. Appuie sur Lap quand tu es prête à lancer le fractionné.', secs: 900, pace: pc.easy });
 const cool = (pc) => ({ kind: 'cool', t: 'Retour au calme', d: '10 min très facile', secs: 600, pace: pc.easy * 1.03 });
 
 function finish(s) {
@@ -493,7 +493,7 @@ export function icuText(s) {
       out.push('');
     } else {
       out.push((st.kind === 'warm' ? 'Échauffement' : st.kind === 'cool' ? 'Retour au calme' : st.t));
-      out.push('- ' + (st.lap ? 'Press lap ' : '') + durTxt(st) + (st.kind === 'easy' || st.kind === 'long' ? easyTarget(st) : target(st, st.kind === 'goal' ? 0.015 : st.kind === 'tempo' ? 0.03 : st.kind === 'work' ? 0.03 : 0.05)));
+      out.push('- ' + (st.lap || st.kind === 'warm' ? 'Press lap ' : '') + durTxt(st) + (st.kind === 'easy' || st.kind === 'long' ? easyTarget(st) : target(st, st.kind === 'goal' ? 0.015 : st.kind === 'tempo' ? 0.03 : st.kind === 'work' ? 0.03 : 0.05)));
       if (next && next.kind === 'rec') out.push('- ' + durTxt(next));
       out.push('');
     }
