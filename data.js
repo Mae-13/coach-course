@@ -412,7 +412,7 @@ export function milestones(list = cleanRuns()) {
 // de circuits calés sur les fractions, intervals.icu découpe des morceaux approximatifs (19 à 41 s pour
 // des 30 s). On repère ici les passages rapides : vitesse lissée sur 5 s, seuil à mi-chemin entre
 // l'allure rapide et l'allure lente (2 groupes), petits trous de 3 s recollés, morceaux de 8 s au moins.
-export function fastSegments(t, d) {
+export function fastSegments(t, d, Lwant = 0) {
   const n = Math.min(t.length, d.length);
   if (n < 30) return [];
   const v = [];
@@ -437,11 +437,35 @@ export function fastSegments(t, d) {
       s0 = -1;
     }
   }
-  // Allure d'une fraction = allure du plateau (on retire l'accélération et le ralentissement, 15 % de
-  // chaque côté), comme le plat des pics sur la courbe Garmin. La durée reste celle de la fraction.
-  return segs.map(({ i0, i1 }) => {
-    const len = i1 - i0, k = Math.max(2, Math.round(len * 0.15)), a = Math.min(i0 + k, i1 - 2), b = Math.max(i1 - k, a + 2);
-    const pace = (t[b] - t[a]) / Math.max(1e-6, d[b] - d[a]);
-    return { secs: t[i1] - t[i0], dist: (t[i1] - t[i0]) / pace, at: t[i0], type: 'SEG' };
-  }).filter((x) => x.secs >= 8 && x.dist > 0 && isFinite(x.dist) && x.dist / x.secs >= thr * 0.95); // bruit GPS sur un passage lent : écarté
+  // Allure d'une fraction = distance parcourue sur toute sa durée (30 s pour un 30/30, départ et fin
+  // compris, comme le circuit de la montre) : on cale une fenêtre de cette durée sur l'effort. Durée = médiane des passages rapides, arrondie à 5 s (28 → 30).
+  // On cale la fenêtre au milieu de chaque passage rapide.
+  const raw = segs.map(({ i0, i1 }) => ({ i0, i1, secs: t[i1] - t[i0], dist: d[i1] - d[i0] })).filter((x) => x.secs >= 8 && x.dist > 0 && x.dist / x.secs >= thr * 0.95);
+  if (!raw.length) return [];
+  const med = raw.map((x) => x.secs).sort((a, b) => a - b)[raw.length >> 1];
+  const L = Lwant > 0 ? Lwant : Math.max(10, Math.round(med / 5) * 5); // durée prévue de la fraction si connue
+  const out = raw.map((x) => {
+    // Fenêtre centrée sur l'effort (le milieu du passage rapide) : pas de « meilleure fenêtre », qui
+    // choisirait les erreurs GPS favorables.
+    const mid = (t[x.i0] + t[x.i1]) / 2, ta = mid - L / 2, tb = mid + L / 2;
+    const at = (tt) => { let k = 0; while (k < n - 1 && t[k + 1] <= tt) k++; const f = k < n - 1 && t[k + 1] > t[k] ? (tt - t[k]) / (t[k + 1] - t[k]) : 0; return d[k] + (k < n - 1 ? (d[k + 1] - d[k]) * Math.min(1, Math.max(0, f)) : 0); };
+    if (ta < t[0] || tb > t[n - 1]) return { secs: x.secs, dist: x.dist, at: t[x.i0], type: 'SEG' };
+    return { secs: L, dist: at(tb) - at(ta), at: ta, type: 'SEG' };
+  });
+  // Faux passage (bruit GPS pendant le trot) : bien plus lent que les autres fractions → écarté.
+  const sp = out.map((x) => x.dist / x.secs).sort((a, b) => a - b), mid = sp[sp.length >> 1];
+  return out.filter((x) => x.dist / x.secs >= mid / 1.2);
+}
+
+// Trace ramenée à 1 point par seconde (distance cumulée, au dm près), pour la garder sur le téléphone.
+export function perSecond(t, d) {
+  const n = Math.min(t.length, d.length), out = [];
+  if (n < 2) return out;
+  let k = 0;
+  for (let s = 0; s <= t[n - 1]; s++) {
+    while (k < n - 2 && t[k + 1] <= s) k++;
+    const f = t[k + 1] > t[k] ? Math.min(1, Math.max(0, (s - t[k]) / (t[k + 1] - t[k]))) : 0;
+    out.push(Math.round((d[k] + (d[k + 1] - d[k]) * f) * 10) / 10);
+  }
+  return out;
 }

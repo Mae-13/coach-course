@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-21.10';
+const APP_VERSION = '2026-12-21.11';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -332,7 +332,7 @@ function fracHtml(date, dd, planned) {
   // Plusieurs enregistrements ce jour-là (échauffement enregistré à part, séance relancée, récup…) :
   // on charge les circuits de chacun et on garde celui qui contient le plus de fractions.
   const allF = st().fractions || {};
-  const todo = icu.filter((r) => !allF[r.id] || allF[r.id].v !== 4); // v4 : circuits + passages rapides (allure du plateau) lus dans la trace
+  const todo = icu.filter((r) => !allF[r.id] || allF[r.id].v !== 5); // v5 : circuits + trace seconde par seconde
   if (todo.length) {
     for (const r of todo) if (st().icu && !ui.fracLoad?.[r.id]) {
       ui.fracLoad = { ...(ui.fracLoad || {}), [r.id]: true };
@@ -349,7 +349,7 @@ function fracHtml(date, dd, planned) {
   // Liste utilisée : les passages rapides de la trace s'il y en a au moins 3 de la durée prévue
   // (± 50 %), sinon les circuits.
   const segOk = (x, ref) => ref.dist ? Math.abs(x.dist - ref.dist) <= ref.dist * 0.5 : Math.abs(x.secs - ref.secs) <= ref.secs * 0.5;
-  const listOf = (r) => { const F = allF[r.id], sg = F.segs || []; if (sg.length >= 3) { const ref = zref || { secs: sg.slice().sort((a, b) => a.secs - b.secs)[sg.length >> 1].secs }; const m = sg.filter((x) => segOk(x, ref)); if (m.length >= 3) return { list: m.map((x) => ({ ...x, secs: ref.secs && !ref.dist ? x.secs : x.secs })), seg: true }; } return { list: F.list, seg: false }; };
+  const listOf = (r) => { const F = allF[r.id], sg = F.d1 && F.d1.length > 30 ? D.fastSegments(F.d1.map((_, i) => i), F.d1, zref && zref.secs && !zref.dist ? zref.secs : 0) : []; if (sg.length >= 3) { const ref = zref || { secs: sg.slice().sort((a, b) => a.secs - b.secs)[sg.length >> 1].secs }; const m = sg.filter((x) => segOk(x, ref)); if (m.length >= 3) return { list: m.map((x) => ({ ...x, secs: ref.secs && !ref.dist ? x.secs : x.secs })), seg: true }; } return { list: F.list, seg: false }; };
   const repsOf = (r) => { const L = listOf(r); if (L.seg) return L.list; const l = L.list; if (!l.length) return []; const ref = zref || { secs: l.map((x) => ({ x, n: l.filter((y) => byLen(y, { secs: x.secs })).length })).sort((a, b) => b.n - a.n)[0].x.secs }; return l.filter((x) => byLen(x, ref)); };
   const nReps = (r) => repsOf(r).filter(fast).length;
   const medP = (r) => { const p = repsOf(r).map((x) => x.secs / x.dist * 1000).sort((a, b) => a - b); return p.length ? p[p.length >> 1] : 1e9; };
