@@ -1,6 +1,6 @@
 // Connexion à intervals.icu depuis le téléphone (clé API personnelle, appels directs).
 // intervals.icu reçoit les courses de la montre Garmin et renvoie les séances planifiées vers la montre.
-import { get, update, fromIcu, ymd, addDays } from './data.js';
+import { get, update, fromIcu, ymd, addDays, fastSegments } from './data.js';
 
 const API = 'https://intervals.icu/api/v1';
 const athlete = () => encodeURIComponent(get().settings.icuAthlete || '0');
@@ -73,7 +73,15 @@ export async function fractions(id) {
   // montre), pas le temps « en mouvement » qui fausse l'allure des circuits courts.
   const out = list.filter((x) => x.distance > 0)
     .map((x) => ({ dist: x.distance, secs: x.elapsed_time || x.moving_time, hr: x.average_heartrate || null, type: String(x.type || '').toUpperCase() }));
-  update((s) => { s.fractions = s.fractions || {}; s.fractions[id] = { v: 2, at: new Date().toISOString(), list: out }; });
+  // Et les passages rapides lus dans la trace de la montre (plus fiables que des circuits approximatifs).
+  let segs = [], ok = true;
+  try {
+    const st = await call('/activity/' + encodeURIComponent(String(id).replace(/^icu:/, '')) + '/streams?types=time,distance');
+    const S = (k) => ((Array.isArray(st) ? st : []).find((x) => x.type === k) || {}).data || [];
+    segs = fastSegments(S('time'), S('distance'));
+  } catch { segs = []; ok = false; }
+  // Trace pas lue (réseau coupé, page quittée) : on n'enregistre pas la version 3, pour réessayer la prochaine fois.
+  update((s) => { s.fractions = s.fractions || {}; s.fractions[id] = { v: ok ? 3 : 2, at: new Date().toISOString(), list: out, segs }; });
   return out;
 }
 

@@ -208,7 +208,7 @@ export function hrMax() {
 // Plafond de FC pour les sorties faciles : réglable, sinon 78 % de la FC max.
 export function easyCeil() { return state.goals.easyHr || Math.round(hrMax().value * 0.78); }
 // Sorties faciles avec FC (montre) : ni fractionné ni test d'après le nom, et allure lente.
-export const HARD_NAME = /(^|\W)(fr|fraction\w*|seuil|30.?30|c[oô]tes?|vma|test|tempo|max|\d+\s?x\s?\d+\w*)(\W|$)/i;
+export const HARD_NAME = /(^|\W)(fr|fraction\w*|seuil|30.?30|c[oô]tes?|vma|test|tempo|max|\d+\s?[x×]\s?\d+\w*)(\W|$)/i;
 export function easyRuns(list = cleanRuns(), days = 56) {
   const lim = ymd(addDays(new Date(), -days));
   const P = est10k(new Date(), list);
@@ -236,7 +236,7 @@ export function timeForVdot(V, dist) {
 export const TARGETS = [5000, 10000, 20000, 21097];
 // Meilleurs efforts (sorties entières, distances corrigées) sur une fenêtre de jours.
 // Fractionné : pauses et marche comprises, l'allure moyenne ne dit rien de ton niveau.
-export const INTERVAL_NAME = /(^|\W)(fr|fraction\w*|30.?30|c[oô]tes?|\d+\s?x\s?\d+\w*)(\W|$)/i;
+export const INTERVAL_NAME = /(^|\W)(fr|fraction\w*|30.?30|c[oô]tes?|\d+\s?[x×]\s?\d+\w*)(\W|$)/i;
 // Prédictions : seulement des efforts continus d'au moins 4 km (pas de fractionné, pas de tapis).
 export function predictions(endDate = new Date(), list = cleanRuns(), days = 120) {
   const end = endDate.getTime(), start = end - days * 864e5;
@@ -406,4 +406,36 @@ export function milestones(list = cleanRuns()) {
     }
     return out;
   });
+}
+
+// Fractions retrouvées dans la trace seconde par seconde (temps, distance) : quand la montre n'a pas
+// de circuits calés sur les fractions, intervals.icu découpe des morceaux approximatifs (19 à 41 s pour
+// des 30 s). On repère ici les passages rapides : vitesse lissée sur 5 s, seuil à mi-chemin entre
+// l'allure rapide et l'allure lente (2 groupes), petits trous de 3 s recollés, morceaux de 8 s au moins.
+export function fastSegments(t, d) {
+  const n = Math.min(t.length, d.length);
+  if (n < 30) return [];
+  const v = [];
+  for (let i = 0; i < n; i++) { const a = Math.max(0, i - 2), b = Math.min(n - 1, i + 2); v.push(t[b] > t[a] ? (d[b] - d[a]) / (t[b] - t[a]) : 0); }
+  const moving = v.filter((x) => x > 1);
+  if (moving.length < 30) return [];
+  let c1 = Math.min(...moving), c2 = Math.max(...moving);
+  for (let it = 0; it < 30; it++) {
+    const lo = moving.filter((x) => Math.abs(x - c1) <= Math.abs(x - c2)), hi = moving.filter((x) => Math.abs(x - c1) > Math.abs(x - c2));
+    if (!lo.length || !hi.length) break;
+    c1 = lo.reduce((s, x) => s + x, 0) / lo.length; c2 = hi.reduce((s, x) => s + x, 0) / hi.length;
+  }
+  if (c2 < c1 * 1.25) return []; // allure trop régulière : pas de fractions
+  const thr = (c1 + c2) / 2, segs = [];
+  let s0 = -1;
+  for (let i = 0; i <= n; i++) {
+    const fast = i < n && v[i] >= thr;
+    if (fast && s0 < 0) s0 = i;
+    if (!fast && s0 >= 0) {
+      const last = segs[segs.length - 1];
+      if (last && t[s0] - t[last.i1] <= 3) last.i1 = i - 1; else segs.push({ i0: s0, i1: i - 1 });
+      s0 = -1;
+    }
+  }
+  return segs.map(({ i0, i1 }) => ({ secs: t[i1] - t[i0], dist: d[i1] - d[i0], at: t[i0], type: 'SEG' })).filter((x) => x.secs >= 8 && x.dist > 0);
 }

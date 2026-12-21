@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-21.6';
+const APP_VERSION = '2026-12-21.9';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -332,7 +332,7 @@ function fracHtml(date, dd, planned) {
   // Plusieurs enregistrements ce jour-là (échauffement enregistré à part, séance relancée, récup…) :
   // on charge les circuits de chacun et on garde celui qui contient le plus de fractions.
   const allF = st().fractions || {};
-  const todo = icu.filter((r) => !allF[r.id] || allF[r.id].v !== 2); // v2 : tous les circuits, temps du circuit
+  const todo = icu.filter((r) => !allF[r.id] || allF[r.id].v !== 3); // v3 : circuits + passages rapides lus dans la trace
   if (todo.length) {
     for (const r of todo) if (st().icu && !ui.fracLoad?.[r.id]) {
       ui.fracLoad = { ...(ui.fracLoad || {}), [r.id]: true };
@@ -346,18 +346,22 @@ function fracHtml(date, dd, planned) {
   // séance a aussi des circuits de 30 s, mais au trot). Sans zone : la série la plus rapide l'emporte.
   const lim = zone && zone[1] ? zone[1] * 1.12 : (currentP() || 400) * 1.08;
   const fast = (x) => x.secs / x.dist * 1000 <= lim;
-  const repsOf = (r) => { const l = allF[r.id].list; if (!l.length) return []; const ref = zref || { secs: l.map((x) => ({ x, n: l.filter((y) => byLen(y, { secs: x.secs })).length })).sort((a, b) => b.n - a.n)[0].x.secs }; return l.filter((x) => byLen(x, ref)); };
+  // Liste utilisée : les passages rapides de la trace s'il y en a au moins 3 de la durée prévue
+  // (± 50 %), sinon les circuits.
+  const segOk = (x, ref) => ref.dist ? Math.abs(x.dist - ref.dist) <= ref.dist * 0.5 : Math.abs(x.secs - ref.secs) <= ref.secs * 0.5;
+  const listOf = (r) => { const F = allF[r.id], sg = F.segs || []; if (sg.length >= 3) { const ref = zref || { secs: sg.slice().sort((a, b) => a.secs - b.secs)[sg.length >> 1].secs }; const m = sg.filter((x) => segOk(x, ref)); if (m.length >= 3) return { list: m.map((x) => ({ ...x, secs: ref.secs && !ref.dist ? x.secs : x.secs })), seg: true }; } return { list: F.list, seg: false }; };
+  const repsOf = (r) => { const L = listOf(r); if (L.seg) return L.list; const l = L.list; if (!l.length) return []; const ref = zref || { secs: l.map((x) => ({ x, n: l.filter((y) => byLen(y, { secs: x.secs })).length })).sort((a, b) => b.n - a.n)[0].x.secs }; return l.filter((x) => byLen(x, ref)); };
   const nReps = (r) => repsOf(r).filter(fast).length;
   const medP = (r) => { const p = repsOf(r).map((x) => x.secs / x.dist * 1000).sort((a, b) => a - b); return p.length ? p[p.length >> 1] : 1e9; };
   const hard = (r) => (D.HARD_NAME.test(r.name || '') ? 1 : 0);
   const run = icu.slice().sort((a, b) => nReps(b) - nReps(a) || medP(a) - medP(b) || hard(b) - hard(a) || b.speed - a.speed)[0];
-  const f = allF[run.id];
+  const LR = listOf(run), f = { ...allF[run.id], list: LR.list };
   if (!f.list.length) return `<div class="fracs"><b>Mes fractions</b><span class="muted small">intervals.icu n’a pas trouvé de fractions dans cette course (pas de circuits enregistrés par la montre).</span><button class="mini" data-act="frac-reload" data-id="${esc(run.id)}">Réessayer</button></div>`;
   // Seulement les vraies fractions : celles de la durée (ou distance) prévue, ou à défaut le groupe
   // de durées le plus fréquent. Échauffement, trot et récup sont écartés.
   let ref = zone && (zone[3] || zone[4]) ? { secs: zone[3], dist: zone[4] } : null;
   if (!ref) { const best = f.list.map((x) => ({ x, n: f.list.filter((y) => byLen(y, { secs: x.secs })).length })).sort((a, b) => b.n - a.n)[0]; ref = { secs: best.x.secs }; }
-  const cand = f.list.filter((x) => byLen(x, ref));
+  const cand = LR.seg ? f.list : f.list.filter((x) => byLen(x, ref));
   // D'abord les circuits qu'intervals.icu classe en effort ; ceux classés autrement ne reviennent
   // que s'ils sont aussi rapides que les fractions (ex. 6e et 8e fractions classées « récup »).
   const isWork = (x) => !x.type || x.type === 'WORK';
@@ -421,7 +425,7 @@ function planTitle(date, planned) {
 // Journée courue : ce qui a été fait, modifiable (type de séance et km).
 function doneCard(date, dd, planned) {
   const auto = dd.runs.some((r) => D.HARD_NAME.test(r.name || '')) ? 'quality' : dd.km >= 12 ? 'long' : null;
-  const kind = dd.kind || auto || (planned ? planned.kind : null);
+  const kind = dd.kind || auto || (planned ? planned.kind : null) || ((st().planLog || {})[date] || {}).kind || null;
   const label = kind ? D.KIND_LABEL[kind] : 'Course';
   const col = kind ? kindColor({ kind }) : '#7BC6A4';
   return `<div class="card" style="gap:8px"><div class="between"><span class="pill" style="background:${col};color:#10241B">${esc(label)}</span><span class="muted small">Fait ✓</span></div>
@@ -490,12 +494,12 @@ const g = st().goals, goalTxt = g.phase === 2 ? '20 km à ' + D.fmtPace(g.pace20
   const left = Math.max(0, g.minKm - kmTot);
   return `<section class="hero">
       <div class="between"><h1>Ma semaine</h1><a class="goalbtn" href="#plan" aria-label="Mon objectif : ${esc(goalTxt)} par km"><span aria-hidden="true">🎯</span><b>${esc(goalTxt)}</b><span aria-hidden="true">›</span></a></div>
-      <div class="row" style="gap:16px;align-items:center"><button class="ringbtn" data-act="km-detail" aria-expanded="${!!ui.kmDetail}" aria-label="Voir le détail des km">${ring(ui.wOff ? wk.km : kmTot, g.minKm, { dark: true })}</button>
-        <div style="flex:1;display:flex;flex-direction:column;gap:4px">${ui.wOff ? `<b style="font-size:17px">${D.fmtKm(wk.km * 1000)} km prévus</b>` : `<b style="font-size:17px">${left > 0.05 ? 'Encore ' + D.fmtKm(left * 1000) + ' km' : 'Objectif de la semaine atteint'}</b>
+      <div class="row" style="gap:16px;align-items:center"><button class="ringbtn" data-act="km-detail" aria-expanded="${!!ui.kmDetail}" aria-label="Voir le détail des km">${ring(ui.wOff > 0 ? wk.km : kmTot, g.minKm, { dark: true })}</button>
+        <div style="flex:1;display:flex;flex-direction:column;gap:4px">${ui.wOff > 0 ? `<b style="font-size:17px">${D.fmtKm(wk.km * 1000)} km prévus</b>` : ui.wOff < 0 ? `<b style="font-size:17px">${D.fmtKm(kmTot * 1000)} km faits${kmTot >= g.minKm - 0.05 ? ', bravo' : ''}</b>` : `<b style="font-size:17px">${left > 0.05 ? 'Encore ' + D.fmtKm(left * 1000) + ' km' : 'Objectif de la semaine atteint'}</b>
 ${left > 0.05 ? '' : `<span class="sub">${D.fmtKm(kmTot * 1000)} km faits, bravo</span>`}`}
           <a class="sub" href="#plan" style="text-decoration:none;margin-top:4px">${esc(blockText(wk.pr))} ${esc(blockWeek(wk.pr))} ›</a></div></div>
       ${ui.kmDetail && !ui.wOff ? kmDetail(mon, runs) : ''}
-      <div class="wkhead"><button data-act="wk-go" data-v="0" ${ui.wOff ? '' : 'disabled'} aria-label="Cette semaine">‹</button><span><b>${ui.wOff ? 'Semaine prochaine' : 'Cette semaine'}</b> · ${D.addDays(mon, 0).getDate()}–${D.addDays(mon, 6).getDate()} ${D.addDays(mon, 6).toLocaleDateString('fr-FR', { month: 'short' })}</span><button data-act="wk-go" data-v="1" ${ui.wOff ? 'disabled' : ''} aria-label="Semaine prochaine">›</button></div>
+      <div class="wkhead"><button data-act="wk-go" data-v="${(ui.wOff || 0) - 1}" ${(ui.wOff || 0) <= -1 ? 'disabled' : ''} aria-label="Semaine d’avant">‹</button><span><b>${ui.wOff > 0 ? 'Semaine prochaine' : ui.wOff < 0 ? 'Semaine dernière' : 'Cette semaine'}</b> · ${D.addDays(mon, 0).getDate()}–${D.addDays(mon, 6).getDate()} ${D.addDays(mon, 6).toLocaleDateString('fr-FR', { month: 'short' })}</span><button data-act="wk-go" data-v="${(ui.wOff || 0) + 1}" ${(ui.wOff || 0) >= 1 ? 'disabled' : ''} aria-label="Semaine d’après">›</button></div>
       <div class="week">${dayHtml}</div>
     </section>
     <section class="pad">
@@ -995,7 +999,7 @@ let wsw = null;
 $view.addEventListener('pointerdown', (e) => { if (e.target.closest('.hero') && !e.target.closest('.day[data-has="1"]') && location.hash.replace('#', '') in { '': 1, semaine: 1 }) wsw = { x: e.clientX, y: e.clientY }; });
 $view.addEventListener('pointerup', (e) => {
   if (!wsw) return; const dx = e.clientX - wsw.x, dy = e.clientY - wsw.y; wsw = null;
-  if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) { const v = dx < 0 ? 1 : 0; if (v !== (ui.wOff || 0)) { ui.wOff = v; ui.sel = undefined; ui.editDay = false; ui.moving = false; ui.fix = false; render(); } }
+  if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) { const v = Math.max(-1, Math.min(1, (ui.wOff || 0) + (dx < 0 ? 1 : -1))); if (v !== (ui.wOff || 0)) { ui.wOff = v; ui.sel = undefined; ui.editDay = false; ui.moving = false; ui.fix = false; render(); } }
 });
 // Glisser une séance d'un jour à l'autre dans la bande des jours (doigt ou souris).
 let drag = null, dragJustEnded = false;

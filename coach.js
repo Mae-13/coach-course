@@ -128,15 +128,21 @@ function quality(type, lvl, pc, trim = 1) {
     steps: [warm(pc), rep('goal', n + ' × ' + o.km + ' km', 'Allure objectif, sans forcer la fin', { dist: o.km * 1000, reps: n, pace: pc.goal20 }), rep('rec', '2 min de trot', 'Récupération active', { secs: 120, reps: n, pace: pc.jog }), cool(pc)] };
 }
 
+// Footing avec lignes droites : Maé les fait sur son parcours, donc la distance du footing les inclut.
+// Avant les lignes droites = total − 1 km de fin − 5 × 20 s rapides − 4 × 1 min de trot.
+function stridesLead(km, pc) { return Math.max(500, Math.round((Math.max(1, km - 1) * 1000 - 5 * 20 / (pc.vma * 0.91) * 1000 - 4 * 60 / pc.jog * 1000) / 100) * 100); }
+const fmtKmTxt = (m) => String(Math.round(m / 100) / 10).replace('.', ',') + ' km';
 function easy(km, pc, strides) {
   const s = {
     kind: 'easy', tag: 'Facile', title: 'Footing ' + km + ' km' + (strides ? ' + lignes droites' : ''),
     why: strides ? 'Endurance de base, plus 5 × 20 s rapides et relâchées à la fin : de la vitesse sans fatigue, et un footing moins monotone.' : 'Endurance de base, à une allure où tu peux parler.',
-    steps: [{ kind: 'easy', t: 'Footing ' + (strides ? Math.max(1, km - 1) : km) + ' km', d: strides ? 'Tu dois pouvoir parler. Appuie sur Lap quand tu veux lancer les lignes droites.' : 'Tu dois pouvoir parler', dist: (strides ? Math.max(1, km - 1) : km) * 1000, pace: pc.easy, lap: !!strides }],
+    steps: [{ kind: 'easy', t: 'Footing ' + (strides ? fmtKmTxt(stridesLead(km, pc)) : km + ' km'), d: strides ? 'Tu dois pouvoir parler. Appuie sur Lap quand tu veux lancer les lignes droites.' : 'Tu dois pouvoir parler', dist: strides ? stridesLead(km, pc) : km * 1000, pace: pc.easy, lap: !!strides }],
   };
   if (strides) s.steps.push({ kind: 'work', stride: true, t: '5 lignes droites', d: '20 s rapides mais relâchées (pas un sprint), 1 min de trot entre. Après ton appui sur Lap, elles s’enchaînent seules.', secs: 20, reps: 5, pace: pc.vma * 0.91, recSecs: 60 });
   if (strides) s.steps.push({ kind: 'easy', t: 'Fin du footing', d: 'Facile, jusqu’à la fin de ta sortie (Lap pour finir).', dist: Math.min(km, 1) * 1000, pace: pc.easy, lap: true });
-  return finish(s);
+  const r = finish(s);
+  if (strides) { r.secs += 4 * 60; r.km = km; } // trot entre les lignes droites compris : total = km prévus
+  return r;
 }
 
 function long(km, pc, variant, goalKm = 0) {
