@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-21.15';
+const APP_VERSION = '2026-12-21.16';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -1110,6 +1110,9 @@ window.__coach = { week: (mon) => week(mon), monday: () => D.monday(), addDays: 
   // Historique des objectifs 30/30 : 5:56 (calculé) jusqu'au 20/12, 5:45 à partir du 21/12, 5:35 ensuite.
   if (!st().q30hist) D.update((s) => { s.q30hist = [{ d: '', v: 356 }, { d: '2026-12-21', v: 345 }, { d: '2026-12-22', v: 335 }]; });
   if (!st().q30v335) D.update((s) => { if (!s.goals.q30 || s.goals.q30 === 345) s.goals.q30 = 335; s.q30v335 = true; });
+  // 21/12 soir : Maé recale l'objectif 30/30 sur ce qu'elle tient vraiment (5:15), y compris pour
+  // ses séances du 14 et du 21/12 (exception voulue) ; ensuite seulement de petites marches validées.
+  if (!st().q30v315) D.update((s) => { s.goals.q30 = 315; s.q30hist = [{ d: '', v: 356 }, { d: '2026-12-14', v: 315 }]; s.q30dec = '2026-12-21'; s.q30v315 = true; });
   render();
   const autoSync = () => { if (st().icu && (!st().lastSync || Date.now() - Date.parse(st().lastSync) > 10 * 60e3)) doSync(null); };
   autoSync();
