@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-21.13';
+const APP_VERSION = '2026-12-21.14';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -74,7 +74,7 @@ function week(mon = D.monday(), cfg) {
   // ce qui était prévu à ce moment-là, pas un nouveau calcul (douleur notée après, etc.).
   if (!cfg) {
     const log = st().planLog || {}, upd = {};
-    for (const x of wk.sessions) if ((x.date > c.today || (x.date === c.today && !c.done[x.date])) && (!log[x.date] || log[x.date].title !== x.title)) upd[x.date] = { title: x.title, km: x.km, kind: x.kind, zone: zoneOf(x), lzone: longZone(x) };
+    for (const x of wk.sessions) if ((x.date > c.today || (x.date === c.today && !c.done[x.date])) && (!log[x.date] || log[x.date].title !== x.title || JSON.stringify(log[x.date].zone) !== JSON.stringify(zoneOf(x)))) upd[x.date] = { title: x.title, km: x.km, kind: x.kind, zone: zoneOf(x), lzone: longZone(x) };
     if (Object.keys(upd).length) D.update((s) => { s.planLog = { ...(s.planLog || {}), ...upd }; });
   }
   // Jour couru : la séance affichée est celle qui était prévue ce matin-là.
@@ -320,6 +320,8 @@ function zoneOf(s) {
   const tol = w.kind === 'goal' ? 0.015 : 0.03;
   return [Math.round(w.pace * (1 - (C.shortRep(w) ? C.SHORT_TOL[0] : tol))), Math.round(w.pace * (1 + (C.shortRep(w) ? C.SHORT_TOL[1] : tol))), w.t, w.dist != null ? null : w.secs || null, w.dist ?? null, Math.round(w.pace)];
 }
+// Objectif 30/30 en vigueur à une date (historique de ses choix), 0 si inconnu.
+function q30At(date) { const h = (st().q30hist || []).filter((x) => x.d <= date); return h.length ? h[h.length - 1].v : 0; }
 // Allure de chaque fraction, comparée à la zone visée.
 function fracHtml(date, dd, planned) {
   // Plusieurs enregistrements ce jour-là (ex. fractionné puis récup ajoutée) : on prend le fractionné,
@@ -388,13 +390,16 @@ function fracHtml(date, dd, planned) {
   // Pas de séance envoyée ce jour-là : on reprend l'allure que le coach donnerait aujourd'hui pour ce format.
   let guessed = false;
   if (!zone && currentP()) {
-    const pc = C.paces(currentP(), st().goals.pace10, st().goals.pace20, st().goals.q30);
+    const pc = C.paces(currentP(), st().goals.pace10, st().goals.pace20, q30At(date) || st().goals.q30);
     const len = ref.dist ? ref.dist / pc.i1 * 1000 : ref.secs;
     const pz = len <= 45 ? pc.vma : len <= 150 ? pc.i1 : len <= 360 ? pc.p1k : pc.seuil;
     zone = [Math.round(pz * (len <= 60 ? 1 - C.SHORT_TOL[0] : 0.97)), Math.round(pz * (len <= 60 ? 1 + C.SHORT_TOL[1] : 1.03)), '', null, null, Math.round(pz)]; guessed = true;
   }
   // Zones mémorisées avant l'élargissement des fractions courtes : même marge côté rapide.
   if (zone && !guessed && ref.secs && ref.secs <= 60 && zone[5]) zone = [Math.round(zone[5] * (1 - C.SHORT_TOL[0])), Math.round(zone[5] * (1 + C.SHORT_TOL[1])), ...zone.slice(2)];
+  // 30/30 : toujours l'objectif en vigueur le jour de la séance (pas celui d'aujourd'hui).
+  const qa = q30At(date);
+  if (zone && qa && !ref.dist && ref.secs && ref.secs <= 45) zone = [Math.round(qa * (1 - C.SHORT_TOL[0])), Math.round(qa * (1 + C.SHORT_TOL[1])), zone[2], zone[3], zone[4], qa];
   const pace = reps.map((x) => x.secs / x.dist * 1000);
   const srt = [...pace].sort((a, b) => a - b), med = srt.length % 2 ? srt[(srt.length - 1) / 2] : (srt[srt.length / 2 - 1] + srt[srt.length / 2]) / 2;
   const sd = Math.sqrt(pace.reduce((t, p) => t + (p - med) ** 2, 0) / pace.length);
@@ -896,7 +901,7 @@ $view.addEventListener('click', async (e) => {
   if (act === 'run-flag') { const id = b.dataset.id, v = b.dataset.v; D.update((s) => { s.runFlags = s.runFlags || {}; if (v) s.runFlags[id] = v; else delete s.runFlags[id]; }); toast(v === 'ok' ? 'Sortie validée' : v === 'out' ? 'Sortie exclue' : 'Choix annulé'); render(); return; }
   if (act === 'q30-ok' || act === 'q30-no') {
     const p = q30Prop();
-    if (p) D.update((s) => { if (act === 'q30-ok') s.goals.q30 = p.to; s.q30dec = p.upTo; });
+    if (p) D.update((s) => { if (act === 'q30-ok') { s.goals.q30 = p.to; s.q30hist = [...(s.q30hist || []), { d: D.ymd(D.addDays(new Date(), 1)), v: p.to }]; } s.q30dec = p.upTo; });
     if (p) toast(act === 'q30-ok' ? 'Objectif 30/30 : ' + D.fmtPace(p.to) + '/km' : 'Objectif inchangé');
     render(); return;
   }
@@ -1101,6 +1106,8 @@ window.__coach = { week: (mon) => week(mon), monday: () => D.monday(), addDays: 
   // Le 30/30 du 21/12 a été soumis à Maé directement : les propositions repartent des séances suivantes.
   if (!st().q30dec) D.update((s) => { s.q30dec = '2026-12-21'; });
   // 21/12 : Maé a choisi de passer l'objectif 30/30 de 5:45 à 5:35 (une seule fois).
+  // Historique des objectifs 30/30 : 5:56 (calculé) jusqu'au 20/12, 5:45 à partir du 21/12, 5:35 ensuite.
+  if (!st().q30hist) D.update((s) => { s.q30hist = [{ d: '', v: 356 }, { d: '2026-12-21', v: 345 }, { d: '2026-12-22', v: 335 }]; });
   if (!st().q30v335) D.update((s) => { if (!s.goals.q30 || s.goals.q30 === 345) s.goals.q30 = 335; s.q30v335 = true; });
   render();
   const autoSync = () => { if (st().icu && (!st().lastSync || Date.now() - Date.parse(st().lastSync) > 10 * 60e3)) doSync(null); };
