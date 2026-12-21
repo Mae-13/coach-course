@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-21.9';
+const APP_VERSION = '2026-12-21.10';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -332,7 +332,7 @@ function fracHtml(date, dd, planned) {
   // Plusieurs enregistrements ce jour-là (échauffement enregistré à part, séance relancée, récup…) :
   // on charge les circuits de chacun et on garde celui qui contient le plus de fractions.
   const allF = st().fractions || {};
-  const todo = icu.filter((r) => !allF[r.id] || allF[r.id].v !== 3); // v3 : circuits + passages rapides lus dans la trace
+  const todo = icu.filter((r) => !allF[r.id] || allF[r.id].v !== 4); // v4 : circuits + passages rapides (allure du plateau) lus dans la trace
   if (todo.length) {
     for (const r of todo) if (st().icu && !ui.fracLoad?.[r.id]) {
       ui.fracLoad = { ...(ui.fracLoad || {}), [r.id]: true };

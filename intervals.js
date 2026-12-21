@@ -81,7 +81,7 @@ export async function fractions(id) {
     segs = fastSegments(S('time'), S('distance'));
   } catch { segs = []; ok = false; }
   // Trace pas lue (réseau coupé, page quittée) : on n'enregistre pas la version 3, pour réessayer la prochaine fois.
-  update((s) => { s.fractions = s.fractions || {}; s.fractions[id] = { v: ok ? 3 : 2, at: new Date().toISOString(), list: out, segs }; });
+  update((s) => { s.fractions = s.fractions || {}; s.fractions[id] = { v: ok ? 4 : 2, at: new Date().toISOString(), list: out, segs }; });
   return out;
 }
 

@@ -437,5 +437,11 @@ export function fastSegments(t, d) {
       s0 = -1;
     }
   }
-  return segs.map(({ i0, i1 }) => ({ secs: t[i1] - t[i0], dist: d[i1] - d[i0], at: t[i0], type: 'SEG' })).filter((x) => x.secs >= 8 && x.dist > 0);
+  // Allure d'une fraction = allure du plateau (on retire l'accélération et le ralentissement, 15 % de
+  // chaque côté), comme le plat des pics sur la courbe Garmin. La durée reste celle de la fraction.
+  return segs.map(({ i0, i1 }) => {
+    const len = i1 - i0, k = Math.max(2, Math.round(len * 0.15)), a = Math.min(i0 + k, i1 - 2), b = Math.max(i1 - k, a + 2);
+    const pace = (t[b] - t[a]) / Math.max(1e-6, d[b] - d[a]);
+    return { secs: t[i1] - t[i0], dist: (t[i1] - t[i0]) / pace, at: t[i0], type: 'SEG' };
+  }).filter((x) => x.secs >= 8 && x.dist > 0 && isFinite(x.dist) && x.dist / x.secs >= thr * 0.95); // bruit GPS sur un passage lent : écarté
 }
