@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-21.1';
+const APP_VERSION = '2026-12-21.3';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -324,26 +324,37 @@ function zoneOf(s) {
 function fracHtml(date, dd, planned) {
   // Plusieurs enregistrements ce jour-là (ex. fractionné puis récup ajoutée) : on prend le fractionné,
   // c'est-à-dire celui au nom de séance dure, sinon le plus long.
-  const icu = dd.runs.filter((r) => String(r.id).startsWith('icu:'));
-  const hardOnes = icu.filter((r) => D.HARD_NAME.test(r.name || ''));
-  // Échauffement enregistré à part : on garde le morceau le plus rapide, c'est le fractionné.
-  const run = (hardOnes.length ? hardOnes : icu).slice().sort((a, b) => (hardOnes.length ? b.speed - a.speed : b.distC - a.distC))[0];
-  if (!run) return `<div class="fracs"><b>Mes fractions</b><span class="muted small">${dd.runs.length ? 'Cette course vient de ton téléphone (export Strava), pas de la montre : pas de détail des fractions.' : 'Aucune course enregistrée par la montre ce jour-là.'}${st().icu ? '' : ' Relie intervals.icu dans Données.'}</span></div>`;
+  const icu = dd.runs.filter((r) => String(r.id).startsWith('icu:') && !r.trainer);
+  if (!icu.length) return `<div class="fracs"><b>Mes fractions</b><span class="muted small">${dd.runs.length ? 'Cette course vient de ton téléphone (export Strava), pas de la montre : pas de détail des fractions.' : 'Aucune course enregistrée par la montre ce jour-là.'}${st().icu ? '' : ' Relie intervals.icu dans Données.'}</span></div>`;
   let zone = ((st().planLog || {})[date] || {}).zone || (planned ? zoneOf(planned) : null);
-  const f = (st().fractions || {})[run.id];
-  if (!f) {
-    if (st().icu && !ui.fracLoad?.[run.id]) {
-      ui.fracLoad = { ...(ui.fracLoad || {}), [run.id]: true };
-      I.fractions(run.id).then(() => render()).catch((err) => { ui.fracErr = { ...(ui.fracErr || {}), [run.id]: err.message }; render(); });
+  const byLen = (x, ref) => ref.dist ? Math.abs(x.dist - ref.dist) <= ref.dist * 0.2 : Math.abs(x.secs - ref.secs) <= ref.secs * 0.25;
+  const zref = zone && (zone[3] || zone[4]) ? { secs: zone[3], dist: zone[4] } : null;
+  // Plusieurs enregistrements ce jour-là (échauffement enregistré à part, séance relancée, récup…) :
+  // on charge les circuits de chacun et on garde celui qui contient le plus de fractions.
+  const allF = st().fractions || {};
+  const todo = icu.filter((r) => !allF[r.id]);
+  if (todo.length) {
+    for (const r of todo) if (st().icu && !ui.fracLoad?.[r.id]) {
+      ui.fracLoad = { ...(ui.fracLoad || {}), [r.id]: true };
+      I.fractions(r.id).then(() => render()).catch((err) => { ui.fracErr = { ...(ui.fracErr || {}), [r.id]: err.message }; render(); });
     }
-    const err = (ui.fracErr || {})[run.id];
-    if (err) return `<div class="fracs"><b>Mes fractions</b><span class="muted small">Impossible de les récupérer : ${esc(err)}</span><button class="mini" data-act="frac-reload" data-id="${esc(run.id)}">Réessayer</button></div>`;
+    const err = todo.map((r) => (ui.fracErr || {})[r.id]).find(Boolean);
+    if (err) return `<div class="fracs"><b>Mes fractions</b><span class="muted small">Impossible de les récupérer : ${esc(err)}</span><button class="mini" data-act="frac-reload" data-id="${esc(todo[0].id)}">Réessayer</button></div>`;
     return st().icu ? '<span class="muted small">Chargement de tes fractions…</span>' : '';
   }
+  // Score : fractions de la bonne durée ET à peu près à l'allure visée (un échauffement lancé avec la
+  // séance a aussi des circuits de 30 s, mais au trot). Sans zone : la série la plus rapide l'emporte.
+  const lim = zone && zone[1] ? zone[1] * 1.12 : (currentP() || 400) * 1.08;
+  const fast = (x) => x.secs / x.dist * 1000 <= lim;
+  const repsOf = (r) => { const l = allF[r.id].list; if (!l.length) return []; const ref = zref || { secs: l.map((x) => ({ x, n: l.filter((y) => byLen(y, { secs: x.secs })).length })).sort((a, b) => b.n - a.n)[0].x.secs }; return l.filter((x) => byLen(x, ref)); };
+  const nReps = (r) => repsOf(r).filter(fast).length;
+  const medP = (r) => { const p = repsOf(r).map((x) => x.secs / x.dist * 1000).sort((a, b) => a - b); return p.length ? p[p.length >> 1] : 1e9; };
+  const hard = (r) => (D.HARD_NAME.test(r.name || '') ? 1 : 0);
+  const run = icu.slice().sort((a, b) => nReps(b) - nReps(a) || medP(a) - medP(b) || hard(b) - hard(a) || b.speed - a.speed)[0];
+  const f = allF[run.id];
   if (!f.list.length) return `<div class="fracs"><b>Mes fractions</b><span class="muted small">intervals.icu n’a pas trouvé de fractions dans cette course (pas de circuits enregistrés par la montre).</span><button class="mini" data-act="frac-reload" data-id="${esc(run.id)}">Réessayer</button></div>`;
   // Seulement les vraies fractions : celles de la durée (ou distance) prévue, ou à défaut le groupe
   // de durées le plus fréquent. Échauffement, trot et récup sont écartés.
-  const byLen = (x, ref) => ref.dist ? Math.abs(x.dist - ref.dist) <= ref.dist * 0.2 : Math.abs(x.secs - ref.secs) <= ref.secs * 0.25;
   let ref = zone && (zone[3] || zone[4]) ? { secs: zone[3], dist: zone[4] } : null;
   if (!ref) { const best = f.list.map((x) => ({ x, n: f.list.filter((y) => byLen(y, { secs: x.secs })).length })).sort((a, b) => b.n - a.n)[0]; ref = { secs: best.x.secs }; }
   let reps = f.list.filter((x) => byLen(x, ref));
