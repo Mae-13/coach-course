@@ -109,19 +109,19 @@ export function fromStrava(a) {
 // Activité intervals.icu -> même format. Les activités venues de Strava arrivent vides
 // (Strava interdit leur partage) : on les ignore.
 export function fromIcu(a) {
-  if (!a || !a.distance || !a.moving_time) return null;
+  if (!a || !a.distance || !(a.moving_time || a.elapsed_time)) return null;
   const src = String(a.source || '').toUpperCase();
   return {
     id: 'icu:' + a.id, name: a.name || 'Course', type: a.type,
     start: String(a.start_date_local || '').replace('Z', ''), startUtc: a.start_date || a.start_date_local,
-    distance: a.distance, moving: a.moving_time, elapsed: a.elapsed_time || a.moving_time,
+    distance: a.distance, moving: a.moving_time || a.elapsed_time, elapsed: a.elapsed_time || a.moving_time,
     avgHr: a.average_heartrate || null, maxHr: a.max_heartrate || null,
     elev: a.total_elevation_gain || 0, trainer: !!a.trainer, device: src === 'STRAVA' ? 'phone' : 'garmin',
   };
 }
 
 export function runs() {
-  const list = state.activities.filter((a) => RUN_TYPES.has(a.type) && a.distance > 300 && a.moving > 60)
+  const list = state.activities.filter((a) => (RUN_TYPES.has(a.type) || /run/i.test(a.type || '')) && a.distance > 300 && a.moving > 60)
     .sort((a, b) => (a.startUtc < b.startUtc ? -1 : 1));
   // Une même course Garmin peut arriver deux fois (export Strava + intervals.icu) : on garde la plus récente source.
   const out = [];

@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-21.5';
+const APP_VERSION = '2026-12-21.6';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -746,6 +746,8 @@ function viewDonnees() {
       <div class="card"><div class="between"><b>intervals.icu</b><span class="pill ${s.icu ? '' : 'hard'}">${s.icu ? 'Reliée' : 'Non reliée'}</span></div>
         ${s.icu ? `<span class="muted small">${s.icu.name ? esc(s.icu.name) + ' · ' : ''}${nRuns} courses · dernière synchro ${s.lastSync ? esc(new Date(s.lastSync).toLocaleString('fr-FR')) : 'jamais'}</span>
           <button class="btn" data-act="sync">Synchroniser maintenant</button>
+          <button class="btn ghost small" data-act="diag">Diagnostic du jour</button>
+          ${ui.diag ? `<textarea id="diag-txt" readonly rows="6" style="width:100%;font-size:11px">${esc(ui.diag)}</textarea><button class="btn small" data-act="diag-copy">Copier</button>` : ''}
           <details open><summary class="muted small">Pour que les séances arrivent sur la montre</summary><ol class="small" style="padding-left:18px">
             <li>Sur intervals.icu : Settings > Connections > Garmin, coche « Upload planned workouts ».</li>
             <li>Settings > Run > Threshold pace : mets <b>${D.fmtPace(C.paces(currentP(), s.goals.pace10, s.goals.pace20).seuil)}/km</b>. Sans ça, les allures n’arrivent pas sur la montre.</li>
@@ -865,6 +867,8 @@ $view.addEventListener('click', async (e) => {
   if (act === 'wk-go') { ui.wOff = Number(b.dataset.v); ui.sel = undefined; ui.editDay = false; ui.moving = false; ui.fix = false; ui.kmDetail = false; render(); return; }
   if (act === 'km-detail') { ui.kmDetail = !ui.kmDetail; render(); }
   if (act === 'sync-now') { await doSync(b); }
+  if (act === 'diag') { b.disabled = true; b.textContent = 'Lecture…'; try { ui.diag = JSON.stringify(await I.diag(D.ymd(ui.sel != null ? D.addDays(D.monday(), ui.sel) : new Date()))); } catch (err) { ui.diag = 'Erreur : ' + err.message; } render(); return; }
+  if (act === 'diag-copy') { const t = document.getElementById('diag-txt'); try { await navigator.clipboard.writeText(t.value); toast('Copié'); } catch { t.select(); document.execCommand('copy'); toast('Copié'); } return; }
   if (act === 'edit-day') { ui.editDay = !ui.editDay; ui.moving = false; render(); }
   if (act === 'cw-new') { ui.cw = { name: '', warm: 15, cool: 10, reps: 6, val: 400, unit: 'm', pace: 'p1k', rec: 90, idx: null }; render(); return; }
   if (act === 'cw-edit') { const i = Number(b.dataset.i); ui.cw = { ...st().customs[i], idx: i }; render(); return; }

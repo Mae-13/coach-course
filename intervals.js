@@ -96,3 +96,16 @@ export async function kmSplits(id) {
   update((s) => { s.splits = s.splits || {}; s.splits[id] = out; });
   return out;
 }
+
+// Diagnostic : ce qu'intervals.icu renvoie pour un jour (activités brutes et leurs circuits), sans filtre.
+// Ne contient pas la clé API. Sert à comprendre un affichage faux.
+export async function diag(date) {
+  const list = await call('/athlete/' + athlete() + '/activities?oldest=' + date + '&newest=' + date);
+  const out = [];
+  for (const a of list || []) {
+    let laps = null;
+    try { const r = await call('/activity/' + encodeURIComponent(a.id) + '/intervals'); laps = ((Array.isArray(r) ? r : r && r.icu_intervals) || []).map((x) => [x.type, Math.round(x.distance), x.elapsed_time, x.moving_time]); } catch (e) { laps = 'erreur : ' + e.message; }
+    out.push({ id: a.id, name: a.name, type: a.type, source: a.source, start: a.start_date_local, distance: Math.round(a.distance || 0), moving: a.moving_time, elapsed: a.elapsed_time, trainer: !!a.trainer, laps });
+  }
+  return out;
+}
