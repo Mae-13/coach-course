@@ -68,9 +68,12 @@ export async function deleteSessions(keys) {
 export async function fractions(id) {
   const r = await call('/activity/' + encodeURIComponent(String(id).replace(/^icu:/, '')) + '/intervals');
   const list = Array.isArray(r) ? r : (r && r.icu_intervals) || [];
-  const out = list.filter((x) => String(x.type || '').toUpperCase() === 'WORK' && x.distance > 0)
-    .map((x) => ({ dist: x.distance, secs: x.moving_time || x.elapsed_time, hr: x.average_heartrate || null }));
-  update((s) => { s.fractions = s.fractions || {}; s.fractions[id] = { at: new Date().toISOString(), list: out }; });
+  // Tous les circuits, pas seulement ceux qu'intervals.icu étiquette « WORK » (il en classait parfois
+  // en récup) : l'appli trie elle-même par durée et par allure. Temps = temps du circuit (comme la
+  // montre), pas le temps « en mouvement » qui fausse l'allure des circuits courts.
+  const out = list.filter((x) => x.distance > 0)
+    .map((x) => ({ dist: x.distance, secs: x.elapsed_time || x.moving_time, hr: x.average_heartrate || null, type: String(x.type || '').toUpperCase() }));
+  update((s) => { s.fractions = s.fractions || {}; s.fractions[id] = { v: 2, at: new Date().toISOString(), list: out }; });
   return out;
 }
 

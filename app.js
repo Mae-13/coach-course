@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-21.3';
+const APP_VERSION = '2026-12-21.5';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -332,7 +332,7 @@ function fracHtml(date, dd, planned) {
   // Plusieurs enregistrements ce jour-là (échauffement enregistré à part, séance relancée, récup…) :
   // on charge les circuits de chacun et on garde celui qui contient le plus de fractions.
   const allF = st().fractions || {};
-  const todo = icu.filter((r) => !allF[r.id]);
+  const todo = icu.filter((r) => !allF[r.id] || allF[r.id].v !== 2); // v2 : tous les circuits, temps du circuit
   if (todo.length) {
     for (const r of todo) if (st().icu && !ui.fracLoad?.[r.id]) {
       ui.fracLoad = { ...(ui.fracLoad || {}), [r.id]: true };
@@ -357,7 +357,11 @@ function fracHtml(date, dd, planned) {
   // de durées le plus fréquent. Échauffement, trot et récup sont écartés.
   let ref = zone && (zone[3] || zone[4]) ? { secs: zone[3], dist: zone[4] } : null;
   if (!ref) { const best = f.list.map((x) => ({ x, n: f.list.filter((y) => byLen(y, { secs: x.secs })).length })).sort((a, b) => b.n - a.n)[0]; ref = { secs: best.x.secs }; }
-  let reps = f.list.filter((x) => byLen(x, ref));
+  const cand = f.list.filter((x) => byLen(x, ref));
+  // D'abord les circuits qu'intervals.icu classe en effort ; ceux classés autrement ne reviennent
+  // que s'ils sont aussi rapides que les fractions (ex. 6e et 8e fractions classées « récup »).
+  const isWork = (x) => !x.type || x.type === 'WORK';
+  let reps = cand.some(isWork) ? cand.filter(isWork) : cand;
   // Mode « Intervalles » de la montre : le trot peut avoir la même durée que l'effort. On sépare
   // les deux groupes par l'allure (le plus grand écart) et on ne garde que les rapides.
   if (reps.length > 2) {
@@ -370,6 +374,11 @@ function fracHtml(date, dd, planned) {
       c1 = a.reduce((t, p) => t + p, 0) / a.length; c2 = b.reduce((t, p) => t + p, 0) / b.length;
     }
     if (c2 - c1 > c1 * 0.2) reps = reps.filter((x) => Math.abs(pz(x) - c1) <= Math.abs(pz(x) - c2));
+  }
+  if (reps.length && reps.length < cand.length) {
+    const pz = (x) => x.secs / x.dist * 1000, slow = Math.max(...reps.map(pz));
+    const mean = reps.reduce((t, x) => t + pz(x), 0) / reps.length, trot = Math.max(...cand.filter((x) => !isWork(x)).map(pz));
+    reps = cand.filter((x) => reps.includes(x) || (!isWork(x) && (pz(x) <= slow * 1.02 || pz(x) - mean < trot - pz(x))));
   }
   if (!reps.length) return '';
   // Pas de séance envoyée ce jour-là : on reprend l'allure que le coach donnerait aujourd'hui pour ce format.
