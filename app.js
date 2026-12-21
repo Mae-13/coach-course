@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-21.11';
+const APP_VERSION = '2026-12-21.12';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -405,6 +405,11 @@ function fracHtml(date, dd, planned) {
   const H = (v) => Math.max(4, Math.round((mx - v) / (mx - mn) * 100));
   const ticks = []; for (let v = mn + step; v <= mx; v += step) ticks.push(v);
   const inZ = zone ? pace.filter((p) => p >= lo && p <= hi).length : 0;
+  // Résultat d'un 30/30 retenu pour faire évoluer l'objectif (proposé à Maé, jamais appliqué seul).
+  if (zone && !guessed && !ref.dist && ref.secs && ref.secs <= 45 && reps.length >= 6) {
+    const r = { med: Math.round(med), target: Math.round(target), n: reps.length }, old = (st().q30res || {})[date];
+    if (!old || old.med !== r.med || old.target !== r.target || old.n !== r.n) D.update((s) => { s.q30res = { ...(s.q30res || {}), [date]: r }; });
+  }
   const lenTxt = ref.dist ? (ref.dist >= 1000 ? D.fmtKm(ref.dist) + ' km' : Math.round(ref.dist) + ' m') : Math.round(ref.secs) + ' s';
   return `<div class="lz"><div class="sum"><div><b>${D.fmtPace(med)}/km</b>${zone ? `objectif : ${D.fmtPace(target)}` : 'ta médiane'}</div><div><b>± ${Math.round(sd)} s</b>régularité</div></div>
     <div class="between"><b class="small">Tes ${reps.length} × ${lenTxt}</b>${zone ? `<span class="pill ${inZ / reps.length >= 0.7 ? '' : 'hard'}">${inZ}/${reps.length} dans la zone</span>` : ''}</div>
@@ -413,6 +418,29 @@ function fracHtml(date, dd, planned) {
     ${pace.map((p) => `<div class="b" style="height:${H(p)}%;background:${zone ? zcol(p, lo, hi) : 'var(--bar)'}"></div>`).join('')}</div>
     <div class="xax">${pace.map((_, i) => `<span>${i + 1}</span>`).join('')}</div></div>
     <button class="mini" style="align-self:flex-end" data-act="frac-reload" data-id="${esc(run.id)}">Actualiser</button></div>`;
+}
+
+// Évolution de l'objectif 30/30 d'après les 2 derniers 30/30 courus depuis la dernière décision.
+// Toujours une petite marche (5 ou 10 s), jamais plus vite que ta dernière médiane, et seulement
+// proposée : rien ne change sans « Accepter ».
+function q30Prop() {
+  const cur = Math.round(st().goals.q30 || 0);
+  if (!cur) return null;
+  const res = Object.entries(st().q30res || {}).filter(([d]) => d > (st().q30dec || '')).sort(([a], [b]) => (a < b ? -1 : 1)).slice(-2);
+  if (res.length < 2) return null;
+  const last = res[1][1].med;
+  let to = null;
+  if (res.every(([, r]) => r.med <= r.target - 5)) to = Math.max(cur - (last <= cur - 10 ? 10 : 5), Math.ceil(last / 5) * 5);
+  else if (res.every(([, r]) => r.med >= r.target * (1 + C.SHORT_TOL[1]) + 3)) to = cur + 5;
+  if (to == null || to === cur || (to < cur && last > cur)) return null;
+  return { from: cur, to, upTo: res[1][0], meds: res.map(([, r]) => r.med) };
+}
+function q30PropHtml() {
+  const p = q30Prop();
+  if (!p) return '';
+  return `<div class="card" id="q30prop" style="gap:10px"><div class="between"><b>🎯 Objectif 30/30</b><span class="big" style="font-size:20px">${D.fmtPace(p.from)} → ${D.fmtPace(p.to)}</span></div>
+    <span class="muted small">Tes 2 derniers 30/30 : ${p.meds.map((m) => D.fmtPace(m)).join(' et ')}/km</span>
+    <div class="row" style="gap:8px"><button class="btn" style="flex:1" data-act="q30-ok">Accepter</button><button class="btn ghost" style="flex:1" data-act="q30-no">Refuser</button></div></div>`;
 }
 
 // Titre de la séance telle qu'elle était prévue avant d'être courue (sinon rien plutôt qu'un faux titre).
@@ -503,6 +531,7 @@ ${left > 0.05 ? '' : `<span class="sub">${D.fmtKm(kmTot * 1000)} km faits, bravo
       <div class="week">${dayHtml}</div>
     </section>
     <section class="pad">
+      ${ui.wOff ? '' : q30PropHtml()}
       ${notesHtml(wk.notes, mon)}
       ${!st().icu ? `<div class="note info">Relie intervals.icu dans l’onglet <a href="#donnees">Données</a> : tes courses Garmin arrivent seules et tes séances partent sur la montre.</div>` : ''}
       <div class="between"><span class="label">${selDate === today ? 'Aujourd’hui · ' : ''}${esc(D.dayLabel(D.addDays(mon, sel)))}</span>${(selS && selDate >= today && !D.runsOn(selDate, runs).length) || selDone ? '' : `<button class="pill lake" style="border:0;cursor:pointer" data-act="edit-day">${ui.editDay ? 'Fermer' : 'Ajouter une séance'}</button>`}</div>
@@ -865,6 +894,12 @@ $view.addEventListener('click', async (e) => {
     render();
   }
   if (act === 'run-flag') { const id = b.dataset.id, v = b.dataset.v; D.update((s) => { s.runFlags = s.runFlags || {}; if (v) s.runFlags[id] = v; else delete s.runFlags[id]; }); toast(v === 'ok' ? 'Sortie validée' : v === 'out' ? 'Sortie exclue' : 'Choix annulé'); render(); return; }
+  if (act === 'q30-ok' || act === 'q30-no') {
+    const p = q30Prop();
+    if (p) D.update((s) => { if (act === 'q30-ok') s.goals.q30 = p.to; s.q30dec = p.upTo; });
+    if (p) toast(act === 'q30-ok' ? 'Objectif 30/30 : ' + D.fmtPace(p.to) + '/km' : 'Objectif inchangé');
+    render(); return;
+  }
   if (act === 'frac-reload') { const id = b.dataset.id; D.update((s) => { delete (s.fractions || {})[id]; }); ui.fracLoad = {}; ui.fracErr = {}; render(); return; }
   if (act === 'dismiss') { dismissNote(b.closest('.note')); return; }
   if (act === 'go-day') { ui.sel = Number(b.dataset.i); ui.editDay = false; ui.moving = false; ui.fix = false; ui.fixDraft = null; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
@@ -1063,6 +1098,8 @@ window.__coach = { week: (mon) => week(mon), monday: () => D.monday(), addDays: 
 (function start() {
   // Choix de Maé (20/12) : objectif des 30/30 relevé à 5:45, une seule fois (réglable ensuite dans Mes objectifs).
   if (!st().q30set) D.update((s) => { if (!s.goals.q30) s.goals.q30 = 345; s.q30set = true; });
+  // Le 30/30 du 21/12 a été soumis à Maé directement : les propositions repartent des séances suivantes.
+  if (!st().q30dec) D.update((s) => { s.q30dec = '2026-12-21'; });
   render();
   const autoSync = () => { if (st().icu && (!st().lastSync || Date.now() - Date.parse(st().lastSync) > 10 * 60e3)) doSync(null); };
   autoSync();
