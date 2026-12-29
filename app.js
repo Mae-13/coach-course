@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-29.1';
+const APP_VERSION = '2026-12-29.2';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -354,7 +354,27 @@ function fracHtml(date, dd, planned) {
   // Circuits de la montre d'abord : quand elle a bien coupé chaque fraction (au moins 6 circuits de la
   // durée prévue à 3 s près, à allure d'effort), ce sont les chiffres Garmin, les plus réguliers. La trace GPS
   // seconde par seconde ne sert que si la séance a été lancée sans circuits (ex. relancée en route).
-  const listOf = (r) => { const F = allF[r.id]; if (zref && (F.list || []).filter((x) => (zref.dist ? byLen(x, zref) : Math.abs(x.secs - zref.secs) <= 3) && x.secs / x.dist * 1000 <= lim).length >= 6) return { list: F.list, seg: false }; const sg = F.d1 && F.d1.length > 30 ? D.fastSegments(F.d1.map((_, i) => i), F.d1, zref && zref.secs && !zref.dist ? zref.secs : 0) : []; if (sg.length >= 3) { const ref = zref || { secs: sg.slice().sort((a, b) => a.secs - b.secs)[sg.length >> 1].secs }; const m = sg.filter((x) => segOk(x, ref)); if (m.length >= 3) return { list: m.map((x) => ({ ...x, secs: ref.secs && !ref.dist ? x.secs : x.secs })), seg: true }; } return { list: F.list, seg: false }; };
+  // Séance « N × 30 s / 30 s » courue avec la montre : les étapes durent exactement le temps prévu.
+  // intervals.icu ne renvoie pas toujours les vrais circuits (il redécoupe selon la vitesse : 21 à 40 s
+  // le 29/12) ; on lit alors la trace sur la grille exacte des étapes, comme la montre.
+  const plan = (r) => { const m = /(\d+)\s*[×x]\s*(\d+)\s*s\b(?:.*?(\d+)\s*s\s*(?:de\s*)?(?:trot|récup))?/i.exec((((st().planLog || {})[date] || {}).title || '') + ' ' + (r.name || '')); return m ? { n: +m[1], w: +m[2], rec: +(m[3] || m[2]) } : null; };
+  const watchLaps = (F, pl) => { const sh = (F.list || []).filter((x) => x.secs < 3 * pl.w + 10); const ok = sh.filter((x) => Math.abs(x.secs - pl.w) <= 2 || Math.abs(x.secs - pl.rec) <= 2); return sh.length && ok.length >= sh.length * 0.8; };
+  const gridOf = (F, pl) => {
+    const d = F.d1, L = F.list || [];
+    if (!d || d.length < 60) return null;
+    let t = 0, i = 0;
+    while (i < L.length && L[i].secs >= 3 * pl.w + 10) { t += L[i].secs; i++; } // échauffement (fin par Lap)
+    if (!i || i === L.length) return null;
+    const per = pl.w + pl.rec, at = (x) => d[Math.max(0, Math.min(d.length - 1, x))];
+    // Calage fin (± 12 s) : la grille où les efforts sont les plus rapides par rapport aux trots.
+    let best = t, bs = -Infinity;
+    for (let o = -12; o <= 12; o++) { let sc = 0; for (let k = 0; k < pl.n; k++) { const a = t + o + k * per; sc += (at(a + pl.w) - at(a)) - (at(a + per) - at(a + pl.w)); } if (sc > bs) { bs = sc; best = t + o; } }
+    if (best + pl.n * per > d.length + 5) return null;
+    return Array.from({ length: pl.n }, (_, k) => { const a = best + k * per; return { secs: pl.w, dist: at(a + pl.w) - at(a), type: 'WORK' }; }).filter((x) => x.dist > 0);
+  };
+  const listOf = (r) => { const F = allF[r.id], pl = zref && zref.secs && !zref.dist ? plan(r) : null;
+    if (pl && pl.w === zref.secs && !watchLaps(F, pl)) { const g = gridOf(F, pl); if (g && g.length >= 3) return { list: g, seg: true, grid: true }; }
+    if (zref && (F.list || []).filter((x) => (zref.dist ? byLen(x, zref) : Math.abs(x.secs - zref.secs) <= 3) && x.secs / x.dist * 1000 <= lim).length >= 6 && (!pl || watchLaps(F, pl))) return { list: F.list, seg: false }; const sg = F.d1 && F.d1.length > 30 ? D.fastSegments(F.d1.map((_, i) => i), F.d1, zref && zref.secs && !zref.dist ? zref.secs : 0) : []; if (sg.length >= 3) { const ref = zref || { secs: sg.slice().sort((a, b) => a.secs - b.secs)[sg.length >> 1].secs }; const m = sg.filter((x) => segOk(x, ref)); if (m.length >= 3) return { list: m.map((x) => ({ ...x, secs: ref.secs && !ref.dist ? x.secs : x.secs })), seg: true }; } return { list: F.list, seg: false }; };
   const repsOf = (r) => { const L = listOf(r); if (L.seg) return L.list; const l = L.list; if (!l.length) return []; const ref = zref || { secs: l.map((x) => ({ x, n: l.filter((y) => byLen(y, { secs: x.secs })).length })).sort((a, b) => b.n - a.n)[0].x.secs }; return l.filter((x) => byLen(x, ref)); };
   const nReps = (r) => repsOf(r).filter(fast).length;
   const medP = (r) => { const p = repsOf(r).map((x) => x.secs / x.dist * 1000).sort((a, b) => a - b); return p.length ? p[p.length >> 1] : 1e9; };
@@ -373,7 +393,7 @@ function fracHtml(date, dd, planned) {
   let reps = cand.some(isWork) ? cand.filter(isWork) : cand;
   // Mode « Intervalles » de la montre : le trot peut avoir la même durée que l'effort. On sépare
   // les deux groupes par l'allure (le plus grand écart) et on ne garde que les rapides.
-  if (reps.length > 2) {
+  if (reps.length > 2 && !LR.grid) {
     // Deux groupes par l'allure (k-moyennes à 2 groupes), on garde le plus rapide s'ils sont bien distincts.
     const pz = (x) => x.secs / x.dist * 1000, ps = reps.map(pz);
     let c1 = Math.min(...ps), c2 = Math.max(...ps);

@@ -113,7 +113,10 @@ export async function diag(date) {
   for (const a of list || []) {
     let laps = null;
     try { const r = await call('/activity/' + encodeURIComponent(a.id) + '/intervals'); laps = ((Array.isArray(r) ? r : r && r.icu_intervals) || []).map((x) => [x.type, Math.round(x.distance), x.elapsed_time, x.moving_time]); } catch (e) { laps = 'erreur : ' + e.message; }
-    out.push({ id: a.id, name: a.name, type: a.type, source: a.source, start: a.start_date_local, distance: Math.round(a.distance || 0), moving: a.moving_time, elapsed: a.elapsed_time, trainer: !!a.trainer, laps });
+    // Trace : distance gagnée chaque seconde (en décimètres), pour rejouer le calcul des fractions.
+    let d1 = null;
+    try { const st = await call('/activity/' + encodeURIComponent(a.id) + '/streams?types=time,distance'); const S = (k) => ((Array.isArray(st) ? st : []).find((x) => x.type === k) || {}).data || []; const p = perSecond(S('time'), S('distance')); d1 = p.map((v, i) => Math.round((v - (i ? p[i - 1] : 0)) * 10)).join(','); } catch (e) { d1 = 'erreur : ' + e.message; }
+    out.push({ id: a.id, name: a.name, type: a.type, source: a.source, start: a.start_date_local, distance: Math.round(a.distance || 0), moving: a.moving_time, elapsed: a.elapsed_time, trainer: !!a.trainer, laps, d1 });
   }
   return out;
 }
