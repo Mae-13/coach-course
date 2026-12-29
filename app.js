@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-21.16';
+const APP_VERSION = '2026-12-29.1';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -351,7 +351,10 @@ function fracHtml(date, dd, planned) {
   // Liste utilisée : les passages rapides de la trace s'il y en a au moins 3 de la durée prévue
   // (± 50 %), sinon les circuits.
   const segOk = (x, ref) => ref.dist ? Math.abs(x.dist - ref.dist) <= ref.dist * 0.5 : Math.abs(x.secs - ref.secs) <= ref.secs * 0.5;
-  const listOf = (r) => { const F = allF[r.id], sg = F.d1 && F.d1.length > 30 ? D.fastSegments(F.d1.map((_, i) => i), F.d1, zref && zref.secs && !zref.dist ? zref.secs : 0) : []; if (sg.length >= 3) { const ref = zref || { secs: sg.slice().sort((a, b) => a.secs - b.secs)[sg.length >> 1].secs }; const m = sg.filter((x) => segOk(x, ref)); if (m.length >= 3) return { list: m.map((x) => ({ ...x, secs: ref.secs && !ref.dist ? x.secs : x.secs })), seg: true }; } return { list: F.list, seg: false }; };
+  // Circuits de la montre d'abord : quand elle a bien coupé chaque fraction (au moins 6 circuits de la
+  // durée prévue à 3 s près, à allure d'effort), ce sont les chiffres Garmin, les plus réguliers. La trace GPS
+  // seconde par seconde ne sert que si la séance a été lancée sans circuits (ex. relancée en route).
+  const listOf = (r) => { const F = allF[r.id]; if (zref && (F.list || []).filter((x) => (zref.dist ? byLen(x, zref) : Math.abs(x.secs - zref.secs) <= 3) && x.secs / x.dist * 1000 <= lim).length >= 6) return { list: F.list, seg: false }; const sg = F.d1 && F.d1.length > 30 ? D.fastSegments(F.d1.map((_, i) => i), F.d1, zref && zref.secs && !zref.dist ? zref.secs : 0) : []; if (sg.length >= 3) { const ref = zref || { secs: sg.slice().sort((a, b) => a.secs - b.secs)[sg.length >> 1].secs }; const m = sg.filter((x) => segOk(x, ref)); if (m.length >= 3) return { list: m.map((x) => ({ ...x, secs: ref.secs && !ref.dist ? x.secs : x.secs })), seg: true }; } return { list: F.list, seg: false }; };
   const repsOf = (r) => { const L = listOf(r); if (L.seg) return L.list; const l = L.list; if (!l.length) return []; const ref = zref || { secs: l.map((x) => ({ x, n: l.filter((y) => byLen(y, { secs: x.secs })).length })).sort((a, b) => b.n - a.n)[0].x.secs }; return l.filter((x) => byLen(x, ref)); };
   const nReps = (r) => repsOf(r).filter(fast).length;
   const medP = (r) => { const p = repsOf(r).map((x) => x.secs / x.dist * 1000).sort((a, b) => a - b); return p.length ? p[p.length >> 1] : 1e9; };
@@ -532,7 +535,7 @@ const g = st().goals, goalTxt = g.phase === 2 ? '20 km à ' + D.fmtPace(g.pace20
 ${left > 0.05 ? '' : `<span class="sub">${D.fmtKm(kmTot * 1000)} km faits, bravo</span>`}`}
           <a class="sub" href="#plan" style="text-decoration:none;margin-top:4px">${esc(blockText(wk.pr))} ${esc(blockWeek(wk.pr))} ›</a></div></div>
       ${ui.kmDetail && !ui.wOff ? kmDetail(mon, runs) : ''}
-      <div class="wkhead"><button data-act="wk-go" data-v="${(ui.wOff || 0) - 1}" ${(ui.wOff || 0) <= -1 ? 'disabled' : ''} aria-label="Semaine d’avant">‹</button><span><b>${ui.wOff > 0 ? 'Semaine prochaine' : ui.wOff < 0 ? 'Semaine dernière' : 'Cette semaine'}</b> · ${D.addDays(mon, 0).getDate()}–${D.addDays(mon, 6).getDate()} ${D.addDays(mon, 6).toLocaleDateString('fr-FR', { month: 'short' })}</span><button data-act="wk-go" data-v="${(ui.wOff || 0) + 1}" ${(ui.wOff || 0) >= 1 ? 'disabled' : ''} aria-label="Semaine d’après">›</button></div>
+      <div class="wkhead"><button data-act="wk-go" data-v="${(ui.wOff || 0) - 1}" ${(ui.wOff || 0) <= -4 ? 'disabled' : ''} aria-label="Semaine d’avant">‹</button><span><b>${ui.wOff > 0 ? 'Semaine prochaine' : ui.wOff === -1 ? 'Semaine dernière' : ui.wOff < 0 ? 'Il y a ' + -ui.wOff + ' semaines' : 'Cette semaine'}</b> · ${D.addDays(mon, 0).getDate()}–${D.addDays(mon, 6).getDate()} ${D.addDays(mon, 6).toLocaleDateString('fr-FR', { month: 'short' })}</span><button data-act="wk-go" data-v="${(ui.wOff || 0) + 1}" ${(ui.wOff || 0) >= 1 ? 'disabled' : ''} aria-label="Semaine d’après">›</button></div>
       <div class="week">${dayHtml}</div>
     </section>
     <section class="pad">
@@ -1040,7 +1043,7 @@ let wsw = null;
 $view.addEventListener('pointerdown', (e) => { if (e.target.closest('.hero') && !e.target.closest('.day[data-has="1"]') && location.hash.replace('#', '') in { '': 1, semaine: 1 }) wsw = { x: e.clientX, y: e.clientY }; });
 $view.addEventListener('pointerup', (e) => {
   if (!wsw) return; const dx = e.clientX - wsw.x, dy = e.clientY - wsw.y; wsw = null;
-  if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) { const v = Math.max(-1, Math.min(1, (ui.wOff || 0) + (dx < 0 ? 1 : -1))); if (v !== (ui.wOff || 0)) { ui.wOff = v; ui.sel = undefined; ui.editDay = false; ui.moving = false; ui.fix = false; render(); } }
+  if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) { const v = Math.max(-4, Math.min(1, (ui.wOff || 0) + (dx < 0 ? 1 : -1))); if (v !== (ui.wOff || 0)) { ui.wOff = v; ui.sel = undefined; ui.editDay = false; ui.moving = false; ui.fix = false; render(); } }
 });
 // Glisser une séance d'un jour à l'autre dans la bande des jours (doigt ou souris).
 let drag = null, dragJustEnded = false;

@@ -478,6 +478,9 @@ export const EASY_TOL = [0.06, 0.03];
 function easyTarget(st) { return ' ' + pp(st.pace * (1 - EASY_TOL[0])) + '-' + pp(st.pace * (1 + EASY_TOL[1])) + ' Pace'; }
 function target(st, tol = 0.03) {
   if (st.kind === 'hill') return '';
+  // Efforts de 30 s : pas de zone d'allure envoyée sur la montre (choix de Maé, 29/12) : le GPS ne mesure pas
+  // bien une allure sur 30 s, la montre vibrait en plein effort. Seul le bip de fin d'effort reste.
+  if (shortRep(st) && st.secs <= 45) return '';
   const [fast, slow] = shortRep(st) ? SHORT_TOL : [tol, tol];
   return ' ' + pp(st.pace * (1 - fast)) + '-' + pp(st.pace * (1 + slow)) + ' Pace';
 }
