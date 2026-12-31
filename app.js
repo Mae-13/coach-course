@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-31.4';
+const APP_VERSION = '2026-12-31.5';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -942,8 +942,8 @@ $view.addEventListener('click', async (e) => {
   if (act === 'diag') { b.disabled = true; b.textContent = 'Lecture…'; try { const dd = document.getElementById('diag-date')?.value || D.ymd(new Date()), mon = D.monday(D.parseYmd(dd)), a = D.ymd(mon), z = D.ymd(D.addDays(mon, 7));
       // Planning de la semaine (sans clé ni ressenti) : réglages enregistrés, séances calculées, règles appliquées.
       let plan = null; try { const wk = week(mon), inW = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k, v]) => (v && v.date ? v.date : k) >= a && (v && v.date ? v.date : k) < z));
-        plan = { version: APP_VERSION, now: new Date().toISOString(), cfg: st().plan.weeks[a] || null, start: st().plan.start, runsPerWeek: st().goals.runsPerWeek, unavail: st().goals.unavail, planLog: inW(st().planLog), sent: inW(st().sent), sessions: wk.sessions.map((x) => [x.date, x.kind, x.title, x.km, !!x.mine]), notes: wk.notes }; } catch (e) { plan = 'erreur : ' + e.message; }
-      ui.diag = JSON.stringify({ plan, acts: await I.diag(dd) }); } catch (err) { ui.diag = 'Erreur : ' + err.message; } render(); return; }
+        plan = { version: APP_VERSION, now: new Date().toISOString(), P: currentP(), est10k: D.est10k(), easyFix: st().goals.easyFix || null, cfg: st().plan.weeks[a] || null, start: st().plan.start, runsPerWeek: st().goals.runsPerWeek, unavail: st().goals.unavail, planLog: inW(st().planLog), sent: inW(st().sent), sessions: wk.sessions.map((x) => [x.date, x.kind, x.title, x.km, !!x.mine]), notes: wk.notes }; } catch (e) { plan = 'erreur : ' + e.message; }
+      ui.diag = JSON.stringify({ plan, events: await I.diagEvents(dd), acts: await I.diag(dd) }); } catch (err) { ui.diag = 'Erreur : ' + err.message; } render(); return; }
   if (act === 'diag-copy') { const t = document.getElementById('diag-txt'); try { await navigator.clipboard.writeText(t.value); toast('Copié'); } catch { t.select(); document.execCommand('copy'); toast('Copié'); } return; }
   if (act === 'edit-day') { ui.editDay = !ui.editDay; ui.moving = false; render(); }
   if (act === 'cw-new') { ui.cw = { name: '', warm: 15, cool: 10, reps: 6, val: 400, unit: 'm', pace: 'p1k', rec: 90, idx: null }; render(); return; }
@@ -1125,6 +1125,14 @@ async function doSync(btn) {
   if (btn) { btn.disabled = true; btn.textContent = 'Synchronisation…'; }
   try {
     const r = await I.sync();
+    // 31/12 : un footing avec lignes droites envoyé en 2026-12-31.5 (étape à distance avant les lignes droites)
+    // est renvoyé une fois au bon format (une seule étape ouverte, lancée par Lap).
+    if (st().icu && !st().lapFix315) {
+      const today = D.ymd(new Date());
+      const ss = [0, 7].flatMap((o) => week(D.addDays(D.monday(), o)).sessions).filter((x) => x.date >= today && st().sent[x.key] && x.steps.some((t) => t.stride));
+      if (ss.length) await I.pushSessions(ss, C.icuText);
+      D.update((s) => { s.lapFix315 = true; });
+    }
     if (btn || r.added) toast((r.added ? r.added + ' nouvelle(s) course(s)' : 'Déjà à jour') + (r.skipped ? ' · ' + r.skipped + ' venue(s) de Strava ignorée(s)' : ''));
   } catch (err) { if (btn) toast(err.message); }
   render();

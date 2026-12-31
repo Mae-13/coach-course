@@ -107,6 +107,10 @@ export async function kmSplits(id) {
 
 // Diagnostic : ce qu'intervals.icu renvoie pour un jour (activités brutes et leurs circuits), sans filtre.
 // Ne contient pas la clé API. Sert à comprendre un affichage faux.
+// Séances telles qu'elles sont sur intervals.icu ce jour-là (texte envoyé à la montre), pour le diagnostic.
+export async function diagEvents(date) {
+  try { const ev = await call('/athlete/' + athlete() + '/events?oldest=' + date + '&newest=' + date); return (ev || []).map((e) => ({ name: e.name, external_id: e.external_id, updated: e.updated, description: e.description })); } catch (e) { return 'erreur : ' + e.message; }
+}
 export async function diag(date) {
   const list = await call('/athlete/' + athlete() + '/activities?oldest=' + date + '&newest=' + date);
   const out = [];
