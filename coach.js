@@ -340,7 +340,12 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
     const qDoneDay = doneDays.find((d) => doneOn(d).hard || (doneOn(d).long === undefined && (doneOn(d).planned ? doneOn(d).planned === 'quality' : out.some((x) => x.day === d && x.kind === 'quality'))));
     const lDoneDay = doneDays.find((d) => doneOn(d).long || (doneOn(d).km >= Math.max(12, longKm * 0.75) && doneOn(d).long !== false) || (doneOn(d).planned ? doneOn(d).planned === 'long' : out.some((x) => x.day === d && x.kind === 'long')));
     const dn = (d) => dayName(d).toLowerCase();
-    for (let i = out.length - 1; i >= 0; i--) if (out[i].kind === 'easy' && missed(out[i])) out.splice(i, 1);
+    // Footing raté : abandonné. Sauf s'il tombait le lendemain d'une grosse séance faite : il avait été
+    // déplacé plus loin (repos), il n'a donc pas été raté. On le garde pour le replacer (bug du 31/12 :
+    // footing du mercredi passé au jeudi, puis effacé le jeudi matin).
+    const bigBefore = (d) => { const r = d > 0 && doneOn(d - 1); return !!r && !r.trainer && (r.hard || r.long || (r.km >= Math.max(12, longKm * 0.75) && r.long !== false)); };
+    const pushed = [];
+    for (let i = out.length - 1; i >= 0; i--) if (out[i].kind === 'easy' && missed(out[i])) { if (!out[i].mine && bigBefore(out[i].day) && !doneOn(out[i].day)) pushed.push(out[i]); out.splice(i, 1); }
     // Séance clé déjà couverte par une course faite : on ne la remet pas (si elle vient du coach).
     for (let i = out.length - 1; i >= 0; i--) {
       const x = out[i];
@@ -364,6 +369,11 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
     const free = (d, self) => dateOf(d) >= ctx.today && !(d in over) && !off(d) && !doneOn(d) && !afterRun(d)
       && !out.some((x) => x !== self && x.day === d && (x.kind !== 'easy' || x.mine))
       && !out.some((x) => x !== self && x.kind !== 'easy' && Math.abs(x.day - d) <= 1 && !missed(x)) || false;
+    // Footings repoussés après une grosse séance : replacés sur le 1er jour libre à venir.
+    for (const x of pushed.reverse()) {
+      const d = days7.filter((d) => free(d, x) && !busy(d)).sort((a, b) => (cfg.days[a] ? 0 : 5) + a * 0.1 - ((cfg.days[b] ? 0 : 5) + b * 0.1))[0];
+      if (d != null) { x.day = d; out.push(x); }
+    }
     const place = (k, d) => { const ei = out.findIndex((x) => x !== k && x.day === d && x.kind === 'easy'); if (ei >= 0) out.splice(ei, 1); k.day = d; };
     // Séance clé ratée : déplacée sur un jour à venir.
     // Jour couru alors que le plan du matin y mettait un footing (la séance clé avait été déplacée) :
