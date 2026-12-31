@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-31.1';
+const APP_VERSION = '2026-12-31.3';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -177,7 +177,11 @@ function dayEditor(wk, day) {
     <span class="label" style="margin:0">Sortie longue</span>
     ${pr.longs.map((o, i) => opt('l', i, o.title, D.fmtDur(o.secs) + (o.rec ? ' · conseillé' : ''), same(o))).join('')}
     <span class="label" style="margin:0">Footing</span>
-    ${[4, 5, 7, 10].map((km) => opt('e', km, 'Footing ' + km + ' km', 'Facile, tu dois pouvoir parler', cur && cur.kind === 'easy' && Math.round(cur.km) === km)).join('')}
+    ${(() => { // Footing sur mesure : distance au km près, lignes droites en option (envoyées sur la montre).
+      const km = ui.ezKm ?? (cur && cur.kind === 'easy' ? Math.round(cur.km) : 8), sOn = ui.ezS ?? !!(cur && cur.kind === 'easy' && /lignes droites/.test(cur.title));
+      return `<div class="card" style="background:var(--card2);gap:10px;padding:12px"><div class="between"><button class="mini" data-act="ez-km" data-v="-1" aria-label="1 km de moins">−</button><b style="font-size:18px">Footing ${km} km</b><button class="mini" data-act="ez-km" data-v="1" aria-label="1 km de plus">+</button></div>
+        <button class="opt" data-act="ez-s" aria-pressed="${sOn}" style="background:var(--card)"><span class="radio"></span><span class="t" style="flex:1">+ 5 lignes droites</span></button>
+        <button class="btn small" data-act="set-day" data-d="${day}" data-t="e" data-v="${km}" data-s="${sOn ? 1 : 0}">Choisir ce footing</button></div>`; })()}
     ${opt('r', 0, 'Repos', 'Pas de course ce jour-là', !cur)}
     <span class="muted small">Les autres jours ne bougent pas. Pour tout recalculer (jours, volume), passe par Planifier.</span></div>`;
 }
@@ -909,7 +913,7 @@ $view.addEventListener('click', async (e) => {
     try { await I.pushSessions([s], C.icuText); toast('Séance envoyée vers ta montre'); } catch (err) { toast(err.message); }
     render();
   }
-  if (act === 'sel-day') { if (dragJustEnded) return; ui.sel = Number(b.dataset.i); ui.editDay = false; ui.moving = false; ui.fix = false; ui.fixDraft = null; render(); }
+  if (act === 'sel-day') { if (dragJustEnded) return; ui.sel = Number(b.dataset.i); ui.editDay = false; ui.moving = false; ui.fix = false; ui.fixDraft = null; ui.ezKm = undefined; ui.ezS = undefined; render(); }
   if (act === 'fix-open') { ui.fix = !ui.fix; ui.fixDraft = null; render(); }
   if (act === 'fix-kind') { const km = document.getElementById('fix-km'); if (km) ui.fixDraft.km = km.value; ui.fixDraft.kind = ui.fixDraft.kind === b.dataset.v ? '' : b.dataset.v; render(); }
   if (act === 'fix-save' || act === 'fix-reset') {
@@ -935,7 +939,11 @@ $view.addEventListener('click', async (e) => {
   if (act === 'wk-go') { ui.wOff = Number(b.dataset.v); ui.sel = undefined; ui.editDay = false; ui.moving = false; ui.fix = false; ui.kmDetail = false; render(); return; }
   if (act === 'km-detail') { ui.kmDetail = !ui.kmDetail; render(); }
   if (act === 'sync-now') { await doSync(b); }
-  if (act === 'diag') { b.disabled = true; b.textContent = 'Lecture…'; try { ui.diag = JSON.stringify(await I.diag(document.getElementById('diag-date')?.value || D.ymd(new Date()))); } catch (err) { ui.diag = 'Erreur : ' + err.message; } render(); return; }
+  if (act === 'diag') { b.disabled = true; b.textContent = 'Lecture…'; try { const dd = document.getElementById('diag-date')?.value || D.ymd(new Date()), mon = D.monday(D.parseYmd(dd)), a = D.ymd(mon), z = D.ymd(D.addDays(mon, 7));
+      // Planning de la semaine (sans clé ni ressenti) : réglages enregistrés, séances calculées, règles appliquées.
+      let plan = null; try { const wk = week(mon), inW = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k, v]) => (v && v.date ? v.date : k) >= a && (v && v.date ? v.date : k) < z));
+        plan = { version: APP_VERSION, now: new Date().toISOString(), cfg: st().plan.weeks[a] || null, start: st().plan.start, runsPerWeek: st().goals.runsPerWeek, unavail: st().goals.unavail, planLog: inW(st().planLog), sent: inW(st().sent), sessions: wk.sessions.map((x) => [x.date, x.kind, x.title, x.km, !!x.mine]), notes: wk.notes }; } catch (e) { plan = 'erreur : ' + e.message; }
+      ui.diag = JSON.stringify({ plan, acts: await I.diag(dd) }); } catch (err) { ui.diag = 'Erreur : ' + err.message; } render(); return; }
   if (act === 'diag-copy') { const t = document.getElementById('diag-txt'); try { await navigator.clipboard.writeText(t.value); toast('Copié'); } catch { t.select(); document.execCommand('copy'); toast('Copié'); } return; }
   if (act === 'edit-day') { ui.editDay = !ui.editDay; ui.moving = false; render(); }
   if (act === 'cw-new') { ui.cw = { name: '', warm: 15, cool: 10, reps: 6, val: 400, unit: 'm', pace: 'p1k', rec: 90, idx: null }; render(); return; }
@@ -954,8 +962,10 @@ $view.addEventListener('click', async (e) => {
   }
   if (act === 'set-day') {
     const day = Number(b.dataset.d), t = b.dataset.t, v = Number(b.dataset.v);
-    await changeDays((over) => { over[day] = t === 'q' || t === 'l' ? { t, i: v } : t === 'e' ? { t, km: v } : t === 'c' ? { t, c: { ...st().customs[v] } } : { t: 'r', del: true }; }, [day], t === 'r' ? 'Séance supprimée' : 'Séance du jour modifiée');
+    await changeDays((over) => { over[day] = t === 'q' || t === 'l' ? { t, i: v } : t === 'e' ? { t, km: v, s: b.dataset.s === '1' } : t === 'c' ? { t, c: { ...st().customs[v] } } : { t: 'r', del: true }; }, [day], t === 'r' ? 'Séance supprimée' : 'Séance du jour modifiée');
   }
+  if (act === 'ez-km') { ui.ezKm = Math.max(3, Math.min(15, (ui.ezKm ?? (Number(document.querySelector('[data-act=set-day][data-t=e]')?.dataset.v) || 8)) + Number(b.dataset.v))); render(); return; }
+  if (act === 'ez-s') { ui.ezS = b.getAttribute('aria-pressed') !== 'true'; render(); return; }
   if (act === 'del-day') { const day = Number(b.dataset.d); ui.moving = false; await changeDays((over) => { over[day] = { t: 'r', del: true }; }, [day], 'Séance supprimée'); }
   if (act === 'move-start') { ui.moving = !ui.moving; ui.editDay = false; render(); }
   if (act === 'move-to') { await moveSession(Number(b.dataset.from), Number(b.dataset.to)); }

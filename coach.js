@@ -358,8 +358,9 @@ export function buildWeek(state, mon, cfg, ctx, extrasKm) {
         notes.push('Sortie longue déjà faite ' + dn(lDoneDay) + ' : on ne la refait pas.');
       }
     }
-    // Jour de tapis du kiné seulement : pas de séance du coach affichée dessus.
-    for (let i = out.length - 1; i >= 0; i--) { const x = out[i], r = doneOn(x.day); if (!x.mine && r && r.trainer && dateOf(x.day) <= ctx.today && !r.planned) out.splice(i, 1); }
+    // Jour de tapis du kiné seulement (jour passé) : pas de séance du coach affichée dessus. Le jour même,
+    // la séance reste : elle peut encore être courue après le kiné (règle de Maé, 31/12).
+    for (let i = out.length - 1; i >= 0; i--) { const x = out[i], r = doneOn(x.day); if (!x.mine && r && r.trainer && dateOf(x.day) < ctx.today && !r.planned) out.splice(i, 1); }
     const busy = (d) => out.some((x) => x.day === d);
     // Lendemain d'un fractionné ou d'une sortie longue (faits ou prévus) : pas de course.
     // Après un petit footing ou le tapis du kiné, courir reste possible.
