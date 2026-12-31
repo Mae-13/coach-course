@@ -511,6 +511,10 @@ export function icuText(s) {
       if (next && next.kind === 'rec') out.push('- ' + durTxt(next));
       else if (st.recSecs) out.push('- ' + st.recSecs + 's');
       out.push('');
+    } else if (st.kind === 'easy' && st.lap && st.dist > 500 && next && next.stride) {
+      // Footing avant les lignes droites (31/12, retour de Maé) : une étape « Press lap » compte les km FAITS sur la
+      // montre. On envoie donc une étape à distance (km RESTANTS affichés), puis 500 m ouverts : Lap lance les lignes droites.
+      out.push(st.t, '- ' + durTxt({ dist: st.dist - 500 }) + easyTarget(st), '', 'Lap pour les lignes droites', '- Press lap 500mtr' + easyTarget(st), '');
     } else {
       out.push((st.kind === 'warm' ? 'Échauffement' : st.kind === 'cool' ? 'Retour au calme' : st.t));
       out.push('- ' + (st.lap || st.kind === 'warm' ? 'Press lap ' : '') + durTxt(st) + (st.kind === 'easy' || st.kind === 'long' ? easyTarget(st) : target(st, st.kind === 'goal' ? 0.015 : st.kind === 'tempo' ? 0.03 : st.kind === 'work' ? 0.03 : 0.05)));
