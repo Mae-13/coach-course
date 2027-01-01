@@ -2,7 +2,7 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2026-12-31.5';
+const APP_VERSION = '2027-01-01.1';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
@@ -812,8 +812,8 @@ function viewDonnees() {
       <div class="card"><div class="between"><b>intervals.icu</b><span class="pill ${s.icu ? '' : 'hard'}">${s.icu ? 'Reliée' : 'Non reliée'}</span></div>
         ${s.icu ? `<span class="muted small">${s.icu.name ? esc(s.icu.name) + ' · ' : ''}${nRuns} courses · dernière synchro ${s.lastSync ? esc(new Date(s.lastSync).toLocaleString('fr-FR')) : 'jamais'}</span>
           <button class="btn" data-act="sync">Synchroniser maintenant</button>
-          <input type="date" id="diag-date" value="${D.ymd(new Date())}" style="max-width:150px"><button class="btn ghost small" data-act="diag">Diagnostic du jour</button>
-          ${ui.diag ? `<textarea id="diag-txt" readonly rows="6" style="width:100%;font-size:11px">${esc(ui.diag)}</textarea><button class="btn small" data-act="diag-copy">Copier</button>` : ''}
+          <input type="date" id="diag-date" value="${ui.diagDate || D.ymd(new Date())}" style="max-width:150px"><button class="btn ghost small" data-act="diag">Diagnostic du jour</button>
+          ${ui.diag ? `<span class="muted small" id="diag-info">${esc(ui.diagInfo || '')}</span><textarea id="diag-txt" readonly rows="6" style="width:100%;font-size:11px">${esc(ui.diag)}</textarea><button class="btn small" data-act="diag-copy">Copier</button>` : ''}
           <details open><summary class="muted small">Pour que les séances arrivent sur la montre</summary><ol class="small" style="padding-left:18px">
             <li>Sur intervals.icu : Settings > Connections > Garmin, coche « Upload planned workouts ».</li>
             <li>Settings > Run > Threshold pace : mets <b>${D.fmtPace(C.paces(currentP(), s.goals.pace10, s.goals.pace20).seuil)}/km</b>. Sans ça, les allures n’arrivent pas sur la montre.</li>
@@ -939,11 +939,11 @@ $view.addEventListener('click', async (e) => {
   if (act === 'wk-go') { ui.wOff = Number(b.dataset.v); ui.sel = undefined; ui.editDay = false; ui.moving = false; ui.fix = false; ui.kmDetail = false; render(); return; }
   if (act === 'km-detail') { ui.kmDetail = !ui.kmDetail; render(); }
   if (act === 'sync-now') { await doSync(b); }
-  if (act === 'diag') { b.disabled = true; b.textContent = 'Lecture…'; try { const dd = document.getElementById('diag-date')?.value || D.ymd(new Date()), mon = D.monday(D.parseYmd(dd)), a = D.ymd(mon), z = D.ymd(D.addDays(mon, 7));
+  if (act === 'diag') { b.disabled = true; b.textContent = 'Lecture…'; try { const dd = ui.diagDate || document.getElementById('diag-date')?.value || D.ymd(new Date()), mon = D.monday(D.parseYmd(dd)), a = D.ymd(mon), z = D.ymd(D.addDays(mon, 7));
       // Planning de la semaine (sans clé ni ressenti) : réglages enregistrés, séances calculées, règles appliquées.
       let plan = null; try { const wk = week(mon), inW = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k, v]) => (v && v.date ? v.date : k) >= a && (v && v.date ? v.date : k) < z));
         plan = { version: APP_VERSION, now: new Date().toISOString(), P: currentP(), est10k: D.est10k(), easyFix: st().goals.easyFix || null, cfg: st().plan.weeks[a] || null, start: st().plan.start, runsPerWeek: st().goals.runsPerWeek, unavail: st().goals.unavail, planLog: inW(st().planLog), sent: inW(st().sent), sessions: wk.sessions.map((x) => [x.date, x.kind, x.title, x.km, !!x.mine]), notes: wk.notes }; } catch (e) { plan = 'erreur : ' + e.message; }
-      ui.diag = JSON.stringify({ plan, events: await I.diagEvents(dd), acts: await I.diag(dd) }); } catch (err) { ui.diag = 'Erreur : ' + err.message; } render(); return; }
+      ui.diag = JSON.stringify({ date: dd, plan, events: await I.diagEvents(dd), acts: await I.diag(dd) }); const n = new Date(); ui.diagInfo = 'Diagnostic du ' + dd.slice(8, 10) + '/' + dd.slice(5, 7) + '/' + dd.slice(0, 4) + ' · lu à ' + String(n.getHours()).padStart(2, '0') + ':' + String(n.getMinutes()).padStart(2, '0'); } catch (err) { ui.diag = 'Erreur : ' + err.message; } render(); return; }
   if (act === 'diag-copy') { const t = document.getElementById('diag-txt'); try { await navigator.clipboard.writeText(t.value); toast('Copié'); } catch { t.select(); document.execCommand('copy'); toast('Copié'); } return; }
   if (act === 'edit-day') { ui.editDay = !ui.editDay; ui.moving = false; render(); }
   if (act === 'cw-new') { ui.cw = { name: '', warm: 15, cool: 10, reps: 6, val: 400, unit: 'm', pace: 'p1k', rec: 90, idx: null }; render(); return; }
@@ -1106,7 +1106,11 @@ const endDrag = async (e) => {
 $view.addEventListener('pointerup', endDrag);
 $view.addEventListener('pointercancel', endDrag);
 
+// Date du diagnostic (31/12 : elle revenait à aujourd'hui à chaque rendu) : gardée, et l'ancien texte effacé.
+const diagDate = (e) => { if (e.target && e.target.id === 'diag-date') { ui.diagDate = e.target.value; if (ui.diag) { ui.diag = ''; ui.diagInfo = ''; const t = document.getElementById('diag-txt'); if (t) render(); } } };
+$view.addEventListener('input', diagDate);
 $view.addEventListener('change', async (e) => {
+  diagDate(e);
   if (e.target.id === 'imp-hist' && e.target.files[0]) {
     try { const obj = JSON.parse(await e.target.files[0].text()); const list = Array.isArray(obj) ? obj : obj.activities; if (!Array.isArray(list)) throw new Error(); const n = D.mergeActivities(list); toast(n + ' course(s) ajoutée(s)'); render(); }
     catch { toast('Fichier non reconnu'); }
