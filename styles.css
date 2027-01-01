@@ -247,3 +247,5 @@ button.sess{width:100%;border:0;font:inherit;text-align:left;cursor:pointer}
 .celcard h2{font-size:24px}
 .celcard p{margin:0;color:var(--muted);font-size:16px;line-height:1.45}
 .celemoji{font-size:56px;line-height:1}
+#toast.undo{pointer-events:auto;display:flex;align-items:center;gap:10px}
+#toast .undo-btn{background:#FC5A1E;color:#0A1116;border:0;border-radius:8px;padding:6px 12px;font-weight:700;font-size:14px}

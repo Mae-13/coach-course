@@ -2,16 +2,28 @@ import * as D from './data.js';
 import * as C from './coach.js';
 import * as I from './intervals.js';
 
-const APP_VERSION = '2027-01-01.1';
+const APP_VERSION = '2027-01-01.2';
 const $view = document.getElementById('view');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const st = () => D.get();
 let ui = {}; // état d'écran éphémère
 
-function toast(msg) {
+function toast(msg, undo) {
   const t = document.getElementById('toast');
-  t.textContent = msg; t.classList.add('on');
-  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 3200);
+  t.textContent = msg; t.classList.add('on'); t.classList.toggle('undo', !!undo);
+  toast.undo = undo || null;
+  if (undo) { const bt = document.createElement('button'); bt.className = 'undo-btn'; bt.textContent = 'Annuler'; bt.onclick = () => { const u = toast.undo; toast.undo = null; t.classList.remove('on', 'undo'); if (u) u(); }; t.append(' ', bt); }
+  clearTimeout(toast.t); toast.t = setTimeout(() => { t.classList.remove('on', 'undo'); toast.undo = null; }, undo ? 6000 : 3200);
+}
+// Suppression d'une séance (01/01/2027, demande de Maé) : « Annuler » pendant 6 s remet le jour comme avant.
+async function delWithUndo(day, mutate, msg) {
+  const k = D.ymd(homeMon()), prev = structuredClone((weekCfg(homeMon()).over || {})[day]);
+  await changeDays(mutate, [day], msg);
+  toast(msg, async () => {
+    if (D.ymd(homeMon()) !== k) return;
+    await changeDays((over) => { if (prev === undefined) delete over[day]; else over[day] = prev; }, [day], 'Séance remise');
+    render();
+  });
 }
 
 // ---------- calculs partagés ----------
@@ -467,6 +479,35 @@ function q30Prop() {
   if (to == null || to === cur || (to < cur && last > cur)) return null;
   return { from: cur, to, upTo: res[1][0], meds: res.map(([, r]) => r.med) };
 }
+// Niveau 10 km stable (01/01/2027) : nouveau niveau PROPOSÉ, jamais appliqué seul, au plus une fois par 7 jours.
+// Plus rapide : une course continue récente (ou un test) donne une estimation plus rapide d'au moins 5 s/km
+// (marche de 10 s/km au plus). Plus lent : aucune course depuis 21 jours (+10 s/km).
+function ensureLevel() {
+  if (st().level && st().level.hist && st().level.hist.length) return;
+  const r = D.rawPredictions();
+  if (r) D.update((s) => { s.level = { hist: [{ d: D.ymd(new Date()), P: Math.round(r.targets[10000].pace * 10) / 10 }] }; });
+}
+function levelProp() {
+  const L = st().level, cur = D.levelAt();
+  if (!L || cur == null) return null;
+  const today = D.ymd(new Date()), last = L.dec || L.hist[L.hist.length - 1].d;
+  if (D.ymd(D.addDays(D.parseYmd(last), 7)) > today) return null;
+  const runs = D.cleanRuns(), raw = D.rawPredictions(new Date(), runs);
+  if (raw && raw.used.some((a) => a.start.slice(0, 10) > last)) {
+    const rp = raw.targets[10000].pace;
+    if (rp <= cur - 5) return { from: cur, to: Math.round(Math.max(rp, cur - 10)), why: 'D’après ta course du ' + (() => { const d = raw.used.map((a) => a.start.slice(0, 10)).filter((x) => x > last).sort().pop(); return d.slice(8, 10) + '/' + d.slice(5, 7); })() };
+  }
+  const lastRun = runs.filter((r) => !r.trainer).map((r) => r.start.slice(0, 10)).sort().pop();
+  if (lastRun && D.ymd(D.addDays(D.parseYmd(lastRun), 21)) <= today) return { from: cur, to: Math.round(cur + 10), why: 'Pas de course depuis 3 semaines' };
+  return null;
+}
+function levelPropHtml() {
+  const p = levelProp();
+  if (!p) return '';
+  return `<div class="card" id="levelprop" style="gap:10px"><div class="between"><b>📈 Niveau 10 km</b><span class="big" style="font-size:20px">${D.fmtPace(p.from)} → ${D.fmtPace(p.to)}</span></div>
+    <span class="muted small">${esc(p.why)}</span>
+    <div class="row" style="gap:8px"><button class="btn" style="flex:1" data-act="lvl-ok">Accepter</button><button class="btn ghost" style="flex:1" data-act="lvl-no">Refuser</button></div></div>`;
+}
 function q30PropHtml() {
   const p = q30Prop();
   if (!p) return '';
@@ -563,7 +604,7 @@ ${left > 0.05 ? '' : `<span class="sub">${D.fmtKm(kmTot * 1000)} km faits, bravo
       <div class="week">${dayHtml}</div>
     </section>
     <section class="pad">
-      ${ui.wOff ? '' : q30PropHtml()}
+      ${ui.wOff ? '' : q30PropHtml() + levelPropHtml()}
       ${notesHtml(wk.notes, mon)}
       ${!st().icu ? `<div class="note info">Relie intervals.icu dans l’onglet <a href="#donnees">Données</a> : tes courses Garmin arrivent seules et tes séances partent sur la montre.</div>` : ''}
       <div class="between"><span class="label">${selDate === today ? 'Aujourd’hui · ' : ''}${esc(D.dayLabel(D.addDays(mon, sel)))}</span>${(selS && selDate >= today && !D.runsOn(selDate, runs).length) || selDone ? '' : `<button class="pill lake" style="border:0;cursor:pointer" data-act="edit-day">${ui.editDay ? 'Fermer' : 'Ajouter une séance'}</button>`}</div>
@@ -927,6 +968,12 @@ $view.addEventListener('click', async (e) => {
     render();
   }
   if (act === 'run-flag') { const id = b.dataset.id, v = b.dataset.v; D.update((s) => { s.runFlags = s.runFlags || {}; if (v) s.runFlags[id] = v; else delete s.runFlags[id]; }); toast(v === 'ok' ? 'Sortie validée' : v === 'out' ? 'Sortie exclue' : 'Choix annulé'); render(); return; }
+  if (act === 'lvl-ok' || act === 'lvl-no') {
+    const p = levelProp(), today = D.ymd(new Date());
+    if (p) D.update((s) => { if (act === 'lvl-ok') s.level.hist = [...s.level.hist.filter((x) => x.d !== today), { d: today, P: p.to }]; s.level.dec = today; });
+    if (p) toast(act === 'lvl-ok' ? 'Niveau 10 km : ' + D.fmtPace(p.to) + '/km' : 'Niveau inchangé');
+    render(); return;
+  }
   if (act === 'q30-ok' || act === 'q30-no') {
     const p = q30Prop();
     if (p) D.update((s) => { if (act === 'q30-ok') { s.goals.q30 = p.to; s.q30hist = [...(s.q30hist || []), { d: D.ymd(D.addDays(new Date(), 1)), v: p.to }]; } s.q30dec = p.upTo; });
@@ -942,7 +989,7 @@ $view.addEventListener('click', async (e) => {
   if (act === 'diag') { b.disabled = true; b.textContent = 'Lecture…'; try { const dd = ui.diagDate || document.getElementById('diag-date')?.value || D.ymd(new Date()), mon = D.monday(D.parseYmd(dd)), a = D.ymd(mon), z = D.ymd(D.addDays(mon, 7));
       // Planning de la semaine (sans clé ni ressenti) : réglages enregistrés, séances calculées, règles appliquées.
       let plan = null; try { const wk = week(mon), inW = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k, v]) => (v && v.date ? v.date : k) >= a && (v && v.date ? v.date : k) < z));
-        plan = { version: APP_VERSION, now: new Date().toISOString(), P: currentP(), est10k: D.est10k(), easyFix: st().goals.easyFix || null, cfg: st().plan.weeks[a] || null, start: st().plan.start, runsPerWeek: st().goals.runsPerWeek, unavail: st().goals.unavail, planLog: inW(st().planLog), sent: inW(st().sent), sessions: wk.sessions.map((x) => [x.date, x.kind, x.title, x.km, !!x.mine]), notes: wk.notes }; } catch (e) { plan = 'erreur : ' + e.message; }
+        plan = { version: APP_VERSION, now: new Date().toISOString(), P: currentP(), est10k: D.est10k(), raw10k: (D.rawPredictions() || { targets: { 10000: {} } }).targets[10000].pace || null, level: st().level || null, cfg: st().plan.weeks[a] || null, start: st().plan.start, runsPerWeek: st().goals.runsPerWeek, unavail: st().goals.unavail, planLog: inW(st().planLog), sent: inW(st().sent), sessions: wk.sessions.map((x) => [x.date, x.kind, x.title, x.km, !!x.mine]), notes: wk.notes }; } catch (e) { plan = 'erreur : ' + e.message; }
       ui.diag = JSON.stringify({ date: dd, plan, events: await I.diagEvents(dd), acts: await I.diag(dd) }); const n = new Date(); ui.diagInfo = 'Diagnostic du ' + dd.slice(8, 10) + '/' + dd.slice(5, 7) + '/' + dd.slice(0, 4) + ' · lu à ' + String(n.getHours()).padStart(2, '0') + ':' + String(n.getMinutes()).padStart(2, '0'); } catch (err) { ui.diag = 'Erreur : ' + err.message; } render(); return; }
   if (act === 'diag-copy') { const t = document.getElementById('diag-txt'); try { await navigator.clipboard.writeText(t.value); toast('Copié'); } catch { t.select(); document.execCommand('copy'); toast('Copié'); } return; }
   if (act === 'edit-day') { ui.editDay = !ui.editDay; ui.moving = false; render(); }
@@ -962,11 +1009,14 @@ $view.addEventListener('click', async (e) => {
   }
   if (act === 'set-day') {
     const day = Number(b.dataset.d), t = b.dataset.t, v = Number(b.dataset.v);
-    await changeDays((over) => { over[day] = t === 'q' || t === 'l' ? { t, i: v } : t === 'e' ? { t, km: v, s: b.dataset.s === '1' } : t === 'c' ? { t, c: { ...st().customs[v] } } : { t: 'r', del: true }; }, [day], t === 'r' ? 'Séance supprimée' : 'Séance du jour modifiée');
+    // Heure et origine de chaque changement, pour le diagnostic (01/01/2027).
+    const at = new Date().toISOString();
+    if (t === 'r') await delWithUndo(day, (over) => { over[day] = { t: 'r', del: true, at, via: 'changer' }; }, 'Séance supprimée');
+    else await changeDays((over) => { over[day] = { ...(t === 'q' || t === 'l' ? { t, i: v } : t === 'e' ? { t, km: v, s: b.dataset.s === '1' } : { t, c: { ...st().customs[v] } }), at, via: 'changer' }; }, [day], 'Séance du jour modifiée');
   }
   if (act === 'ez-km') { ui.ezKm = Math.max(3, Math.min(15, (ui.ezKm ?? (Number(document.querySelector('[data-act=set-day][data-t=e]')?.dataset.v) || 8)) + Number(b.dataset.v))); render(); return; }
   if (act === 'ez-s') { ui.ezS = b.getAttribute('aria-pressed') !== 'true'; render(); return; }
-  if (act === 'del-day') { const day = Number(b.dataset.d); ui.moving = false; await changeDays((over) => { over[day] = { t: 'r', del: true }; }, [day], 'Séance supprimée'); }
+  if (act === 'del-day') { const day = Number(b.dataset.d); ui.moving = false; await delWithUndo(day, (over) => { over[day] = { t: 'r', del: true, at: new Date().toISOString(), via: 'supprimer' }; }, 'Séance supprimée'); }
   if (act === 'move-start') { ui.moving = !ui.moving; ui.editDay = false; render(); }
   if (act === 'move-to') { await moveSession(Number(b.dataset.from), Number(b.dataset.to)); }
   if (act === 'force-update') { b.textContent = 'Mise à jour…'; await forceUpdate(); }
@@ -1129,6 +1179,7 @@ async function doSync(btn) {
   if (btn) { btn.disabled = true; btn.textContent = 'Synchronisation…'; }
   try {
     const r = await I.sync();
+    ensureLevel();
     // 31/12 : un footing avec lignes droites envoyé en 2026-12-31.5 (étape à distance avant les lignes droites)
     // est renvoyé une fois au bon format (une seule étape ouverte, lancée par Lap).
     if (st().icu && !st().lapFix315) {
@@ -1147,6 +1198,8 @@ window.__coach = { week: (mon) => week(mon), monday: () => D.monday(), addDays: 
 
 // ---------- démarrage ----------
 (function start() {
+  // 01/01/2027 : niveau 10 km figé à la prédiction du moment (6:40 chez Maé), puis ne bouge qu'après « Accepter ».
+  ensureLevel();
   // Choix de Maé (20/12) : objectif des 30/30 relevé à 5:45, une seule fois (réglable ensuite dans Mes objectifs).
   if (!st().q30set) D.update((s) => { if (!s.goals.q30) s.goals.q30 = 345; s.q30set = true; });
   // Le 30/30 du 21/12 a été soumis à Maé directement : les propositions repartent des séances suivantes.

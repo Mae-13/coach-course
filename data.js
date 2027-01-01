@@ -238,7 +238,7 @@ export const TARGETS = [5000, 10000, 20000, 21097];
 // Fractionné : pauses et marche comprises, l'allure moyenne ne dit rien de ton niveau.
 export const INTERVAL_NAME = /(^|\W)(fr|fraction\w*|30.?30|c[oô]tes?|\d+\s?[x×]\s?\d+\w*)(\W|$)/i;
 // Prédictions : seulement des efforts continus d'au moins 4 km (pas de fractionné, pas de tapis).
-export function predictions(endDate = new Date(), list = cleanRuns(), days = 120) {
+export function rawPredictions(endDate = new Date(), list = cleanRuns(), days = 120) {
   const end = endDate.getTime(), start = end - days * 864e5;
   // Écarte les efforts invraisemblables (GPS fou) : VDOT > 6 % au-dessus du 3e meilleur.
   const all = list.filter((a) => a.distC >= 1600 && !a.trainer && !a.autoSuspect).map((a) => vdot(a.distC, a.moving)).sort((x, y) => y - x);
@@ -281,6 +281,22 @@ export function predictions(endDate = new Date(), list = cleanRuns(), days = 120
     out.targets[D] = { vdot: tV, riegel: isFinite(tR) ? tR : null, cons, pace: cons / (D / 1000), rFrom: best.a };
   }
   return out;
+}
+// Niveau stable (01/01/2027, choix de Maé, inspiré d'OpenRun) : la prédiction affichée et les allures
+// viennent d'un niveau 10 km enregistré (state.level.hist = [{ d, P }]). Il ne bouge plus quand une course
+// vieillit ou sort de la fenêtre : seulement après une proposition acceptée dans l'appli.
+export function levelAt(date = new Date()) {
+  const h = ((state.level || {}).hist || []).filter((x) => x.d <= ymd(date));
+  return h.length ? h[h.length - 1].P : null;
+}
+export function predictions(endDate = new Date(), list = cleanRuns(), days = 120) {
+  const raw = rawPredictions(endDate, list, days);
+  const P = levelAt(endDate);
+  if (P == null) return raw;
+  const V = vdot(10000, P * 10), targets = {};
+  for (const D of TARGETS) { const t = timeForVdot(V, D); targets[D] = { vdot: t, riegel: null, cons: t, pace: t / (D / 1000), rFrom: raw ? raw.from : null }; }
+  targets[10000].pace = P; targets[10000].cons = P * 10;
+  return { ...(raw || { from: null, isolated: null, outliers: [], used: [] }), vdot: V, level: true, raw, targets };
 }
 // Records : meilleure course d'au moins la distance, ramenée à la distance (allure moyenne × distance).
 // Mêmes filtres que les prédictions (pas de tapis, pas de GPS fou).
